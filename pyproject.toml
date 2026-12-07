@@ -1,0 +1,45 @@
+[build-system]
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
+
+[project]
+name = "contractpack"
+version = "0.0.1"
+description = "Structure-first, evidence-anchored parsing engine for large contracts."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "ContractPack Team" }]
+keywords = ["contracts", "document-parsing", "legal-tech", "structured-extraction"]
+classifiers = [
+  "Development Status :: 2 - Pre-Alpha",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.10",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Text Processing",
+]
+
+[project.scripts]
+contractpack = "contractpack.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "build>=1.2", "twine>=5", "ruff>=0.6"]
+
+[project.urls]
+Homepage = "https://github.com/xingshanghe/ContractPack"
+Repository = "https://github.com/xingshanghe/ContractPack"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/contractpack"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
