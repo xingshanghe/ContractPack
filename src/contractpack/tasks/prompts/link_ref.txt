@@ -1,0 +1,4 @@
+Task: select the reference target from candidates only.
+Clause: {{clause_text}}
+Candidates: {{candidates}}
+Return JSON: {"target_id": string|null, "evidence": string, "confidence": number}.

@@ -1,0 +1,6 @@
+Task: extract factual slots listed in the schema from the clause text.
+Clause: {{clause_text}}
+Slot names: {{slot_names}}
+Schema: {{schema}}
+Return name, value, span offsets, and normalized value when rules apply.
+Do not add commentary. Do not invent values outside the text.

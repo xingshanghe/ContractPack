@@ -1,0 +1,13 @@
+{
+  "name": "ratio",
+  "patterns": [
+    {
+      "id": "percent",
+      "regex": "([0-9]+(?:\\.[0-9]+)?)\\s*%"
+    },
+    {
+      "id": "chinese_percent",
+      "regex": "百分之([零一二三四五六七八九十百0-9]+)"
+    }
+  ]
+}

@@ -1,0 +1,271 @@
+{
+  "schema_version": 1,
+  "diagram_type": "workflow",
+  "meta": {
+    "title": "ContractPack 解析流水线",
+    "subtitle": "S0 预检 → S6 打包 · 规则优先 · 失败显式入账",
+    "output": "contractpack-pipeline.html",
+    "animation": "trace",
+    "quality_profile": "showcase",
+    "visual_preset": "classic",
+    "views": [
+      {
+        "id": "ingest-route",
+        "label": "预检与路由",
+        "focus": ["ingest", "route", "reject"],
+        "note": "字节入站与确定性路由；拒收写原因码。"
+      },
+      {
+        "id": "parse-structure",
+        "label": "解析与结构",
+        "focus": ["parse", "structure", "extract"],
+        "note": "多格式解析到 blocks，再重建条款与槽位。"
+      },
+      {
+        "id": "extract-pack",
+        "label": "关系到打包",
+        "focus": ["extract", "relate", "package"],
+        "note": "关系抽取后落 cp/1.0 包（含 verify）。"
+      },
+      {
+        "id": "model-fallback",
+        "label": "模型兜底",
+        "focus": ["extract", "executor", "ledger", "package"],
+        "note": "仅不确定单元进 TaskExecutor；损失写入 ledger。"
+      }
+    ]
+  },
+  "lanes": [
+    { "id": "intake", "label": "S0–S1 入站" },
+    { "id": "rebuild", "label": "S2–S3 重建" },
+    { "id": "facts", "label": "S4–S5 事实" },
+    { "id": "deliver", "label": "S6 交付" },
+    { "id": "model", "label": "小模型 / 账本", "variant": "exception" }
+  ],
+  "phases": [
+    { "id": "phase-route", "label": "路由", "fromCol": 0, "toCol": 1 },
+    { "id": "phase-rebuild", "label": "重建", "fromCol": 2, "toCol": 3, "variant": "emphasis" },
+    { "id": "phase-pack", "label": "打包", "fromCol": 4, "toCol": 5, "variant": "dashed" }
+  ],
+  "groups": [
+    {
+      "id": "model-assist",
+      "label": "不确定才调用",
+      "lane": "model",
+      "fromCol": 2,
+      "toCol": 5,
+      "variant": "security"
+    }
+  ],
+  "mainPath": [
+    "ingest",
+    "route",
+    "parse",
+    "structure",
+    "extract",
+    "relate",
+    "package"
+  ],
+  "nodes": [
+    {
+      "id": "ingest",
+      "lane": "intake",
+      "col": 0,
+      "type": "frontend",
+      "label": "S0 预检",
+      "sublabel": "sha256 · 大小闸"
+    },
+    {
+      "id": "route",
+      "lane": "intake",
+      "col": 2,
+      "type": "backend",
+      "label": "S1 路由",
+      "sublabel": "Probe + RoutePlan",
+      "tag": "确定性"
+    },
+    {
+      "id": "reject",
+      "lane": "model",
+      "col": 0,
+      "type": "security",
+      "label": "拒收",
+      "sublabel": "reason_code"
+    },
+    {
+      "id": "parse",
+      "lane": "rebuild",
+      "col": 2,
+      "type": "backend",
+      "label": "S2 解析",
+      "sublabel": "DOCX/PDF/OCR",
+      "tag": "adapters"
+    },
+    {
+      "id": "structure",
+      "lane": "rebuild",
+      "col": 4,
+      "type": "backend",
+      "label": "S3 结构",
+      "sublabel": "clauses · tables",
+      "tag": "规则优先"
+    },
+    {
+      "id": "extract",
+      "lane": "facts",
+      "col": 4,
+      "type": "backend",
+      "label": "S4 槽位",
+      "sublabel": "金额/日期/主体"
+    },
+    {
+      "id": "relate",
+      "lane": "facts",
+      "col": 5,
+      "type": "backend",
+      "label": "S5 关系",
+      "sublabel": "ref/def/优先",
+      "width": 80
+    },
+    {
+      "id": "package",
+      "lane": "deliver",
+      "col": 5,
+      "type": "cloud",
+      "label": "S6 打包",
+      "sublabel": "cp/1.0 · verify",
+      "tag": "唯一契约",
+      "width": 88
+    },
+    {
+      "id": "executor",
+      "lane": "model",
+      "col": 2,
+      "type": "cloud",
+      "label": "TaskExecutor",
+      "sublabel": "T2–T6 兜底",
+      "tag": "预算闸"
+    },
+    {
+      "id": "ledger",
+      "lane": "model",
+      "col": 5,
+      "type": "database",
+      "label": "Ledger",
+      "sublabel": "低置信/悬空/跳过",
+      "width": 88
+    }
+  ],
+  "edges": [
+    { "id": "e-ingest-route", "from": "ingest", "to": "route", "variant": "emphasis" },
+    {
+      "id": "e-ingest-reject",
+      "from": "ingest",
+      "to": "reject",
+      "label": "拒收",
+      "variant": "security",
+      "role": "error",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e-route-parse",
+      "from": "route",
+      "to": "parse",
+      "variant": "emphasis",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e-parse-structure",
+      "from": "parse",
+      "to": "structure",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-structure-extract",
+      "from": "structure",
+      "to": "extract",
+      "variant": "emphasis",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e-extract-relate",
+      "from": "extract",
+      "to": "relate",
+      "variant": "emphasis"
+    },
+    {
+      "id": "e-relate-package",
+      "from": "relate",
+      "to": "package",
+      "variant": "emphasis",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top"
+    },
+    {
+      "id": "e-extract-executor",
+      "from": "extract",
+      "to": "executor",
+      "label": "uncertain",
+      "variant": "dashed",
+      "role": "error",
+      "route": "return-left",
+      "fromSide": "left",
+      "toSide": "right",
+      "labelDy": -36
+    },
+    {
+      "id": "e-executor-ledger",
+      "from": "executor",
+      "to": "ledger",
+      "label": "abstain",
+      "variant": "security",
+      "route": "outside-right",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "e-package-ledger",
+      "from": "package",
+      "to": "ledger",
+      "label": "coverage",
+      "variant": "dashed",
+      "route": "drop",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 40
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "成功主路径",
+      "items": [
+        "S0→S6 一眼可读；相邻阶段不堆标签",
+        "RoutePlan 进 manifest，路由错后面全错"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "损失可计量",
+      "items": [
+        "拒收写 reason_code；悬空引用进 ledger",
+        "低置信条款保留为孤立段，不强行挂树"
+      ]
+    },
+    {
+      "dot": "cyan",
+      "title": "模型三道闸",
+      "items": [
+        "构建期 tokens≤budget；网关期拒绝超预算",
+        "证据回验失败 → UNKNOWN，不写包"
+      ]
+    }
+  ]
+}

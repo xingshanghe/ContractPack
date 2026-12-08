@@ -1,0 +1,657 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ContractPack Dashboard</title>
+  <style>
+    :root {
+      --bg: #020617; --panel: rgba(15, 23, 42, 0.88); --border: #1e293b;
+      --text: #f8fafc; --muted: #94a3b8; --dim: #64748b;
+      --cyan: #22d3ee; --emerald: #34d399; --amber: #fbbf24; --rose: #fb7185;
+      --font: "JetBrains Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font-family: var(--font); font-size: 12.5px; }
+    body { display: grid; grid-template-rows: auto auto minmax(160px, 28vh) 1fr; min-height: 100vh; }
+    header, .transport {
+      display: flex; align-items: center; gap: .75rem;
+      padding: .55rem 1rem; border-bottom: 1px solid var(--border); background: rgba(2,6,23,.9);
+      position: relative;
+    }
+    .brand { color: var(--cyan); font-weight: 700; letter-spacing: .04em; white-space: nowrap; }
+    .meta { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+    .pill { border: 1px solid var(--border); border-radius: 999px; padding: .15rem .55rem; color: var(--emerald); white-space: nowrap; }
+    .header-actions { display: flex; align-items: center; gap: .5rem; }
+    .icon-btn { width: 2rem; height: 2rem; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; line-height: 1; }
+    .transport { display: grid; grid-template-columns: auto auto auto auto auto auto 1fr auto auto; gap: .55rem; align-items: center; }
+    .file-label { color: var(--muted); max-width: 10rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    button, select, input[type=search], input[type=text] {
+      font: inherit; color: var(--text); background: #0f172a; border: 1px solid var(--border);
+      border-radius: 6px; padding: .3rem .55rem;
+    }
+    button { cursor: pointer; }
+    button:hover, button.active { border-color: var(--cyan); color: var(--cyan); }
+    button:disabled { opacity: .45; cursor: not-allowed; }
+    button.primary { border-color: var(--cyan); color: var(--cyan); }
+    input[type=range] { width: 100%; accent-color: var(--cyan); }
+    input[type=file] { display: none; }
+    .clock { color: var(--muted); min-width: 8.5rem; text-align: right; }
+    .settings-panel {
+      display: none; position: absolute; top: calc(100% + 6px); right: 1rem; z-index: 40;
+      width: 280px; padding: .85rem; background: #0b1220; border: 1px solid var(--border);
+      border-radius: 10px; box-shadow: 0 12px 40px rgba(0,0,0,.45);
+    }
+    .settings-panel.open { display: block; }
+    .settings-panel h3 { margin: 0 0 .65rem; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--cyan); }
+    .settings-panel label { display: block; color: var(--muted); margin: .55rem 0 .25rem; }
+    .settings-panel select, .settings-panel .row-check { width: 100%; }
+    .settings-panel .row-check { display: flex; align-items: center; gap: .5rem; color: var(--text); margin-top: .75rem; }
+    .settings-panel .hint { color: var(--dim); font-size: 11px; margin-top: .75rem; line-height: 1.45; }
+    .flame-wrap { overflow: auto; padding: .5rem 1rem; border-bottom: 1px solid var(--border); background: var(--panel); }
+    .chart { position: relative; min-width: 900px; }
+    .axis { position: relative; height: 18px; margin: 0 0 .35rem 72px; border-bottom: 1px solid var(--border); color: var(--dim); font-size: 10px; }
+    .axis span { position: absolute; transform: translateX(-50%); }
+    .row { position: relative; height: 22px; margin-bottom: 4px; border-radius: 3px;
+      background: repeating-linear-gradient(90deg, transparent, transparent 49px, rgba(30,41,59,.4) 49px, rgba(30,41,59,.4) 50px); }
+    .row.model { height: 18px; }
+    .bar { position: absolute; top: 2px; bottom: 2px; min-width: 4px; border-radius: 3px; border: 1px solid rgba(255,255,255,.1); cursor: pointer; }
+    .bar .tag { position: absolute; left: 4px; top: 50%; transform: translateY(-50%); font-size: 9px; max-width: calc(100% - 6px); overflow: hidden; white-space: nowrap; pointer-events: none; }
+    .bar.stage { background: linear-gradient(180deg,#155e75,#0e7490); }
+    .bar.model.accepted { background: linear-gradient(180deg,#059669,#047857); }
+    .bar.model.abstained, .bar.model.retry { background: linear-gradient(180deg,#d97706,#b45309); }
+    .bar.model.error { background: linear-gradient(180deg,#e11d48,#be123c); }
+    .bar.model.running { background: linear-gradient(180deg,#7c3aed,#5b21b6); }
+    .bar.dimmed { opacity: .25; }
+    .bar.selected { outline: 1px solid #fff; z-index: 2; }
+    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: #fff; box-shadow: 0 0 10px rgba(255,255,255,.5); z-index: 5; pointer-events: none; }
+    .lane-label { width: 72px; text-align: right; padding-right: .4rem; color: var(--muted); flex-shrink: 0; }
+    .workspace { display: grid; grid-template-columns: 220px 1fr 360px; min-height: 0; }
+    .nav, .preview, .side { min-height: 0; overflow: hidden; display: flex; flex-direction: column; border-right: 1px solid var(--border); }
+    .side { border-right: 0; border-left: 1px solid var(--border); }
+    .tabs { display: flex; gap: .25rem; padding: .45rem .6rem; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+    .tabs button { padding: .25rem .5rem; font-size: 11px; }
+    .searchbar { display: flex; gap: .4rem; padding: .45rem .6rem; border-bottom: 1px solid var(--border); }
+    .searchbar input { flex: 1; }
+    .list { flex: 1; overflow: auto; }
+    .item { padding: .45rem .65rem; border-bottom: 1px solid rgba(30,41,59,.8); cursor: pointer; color: var(--muted); }
+    .item:hover, .item.active { background: rgba(34,211,238,.08); color: var(--text); }
+    .item .k { color: var(--cyan); margin-right: .35rem; }
+    .item .s { display: block; color: var(--dim); font-size: 11px; margin-top: .15rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .preview-head { padding: .5rem .75rem; border-bottom: 1px solid var(--border); color: var(--muted); display: flex; gap: .5rem; align-items: center; }
+    .preview-head strong { color: var(--text); }
+    .preview-body { flex: 1; overflow: auto; padding: .75rem 1rem; line-height: 1.55; white-space: pre-wrap; word-break: break-word; }
+    .preview-body h3 { margin: 0 0 .5rem; color: var(--cyan); font-size: 13px; }
+    .io-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .75rem; height: 100%; }
+    .io-pane { border: 1px solid var(--border); border-radius: 8px; overflow: auto; background: #020617; padding: .6rem; }
+    .io-pane h4 { margin: 0 0 .4rem; color: var(--amber); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+    .side h2 { margin: 0; padding: .55rem .75rem; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--cyan); border-bottom: 1px solid var(--border); }
+    .pkg, .detail { padding: .65rem .75rem; border-bottom: 1px solid var(--border); color: var(--muted); white-space: pre-wrap; word-break: break-word; line-height: 1.5; max-height: 28%; overflow: auto; }
+    .events { flex: 1; overflow: auto; }
+    .ev { padding: .3rem .75rem; color: var(--muted); border-left: 2px solid transparent; }
+    .ev:hover { background: rgba(34,211,238,.06); }
+    .hint { color: var(--dim); padding: 1rem; }
+    .badge { display: inline-block; padding: 0 .35rem; border-radius: 4px; border: 1px solid var(--border); font-size: 10px; margin-left: .25rem; }
+    .badge.ok { color: var(--emerald); } .badge.warn { color: var(--amber); } .badge.bad { color: var(--rose); }
+    #runSelect { max-width: 11rem; }
+    @media (max-width: 1100px) {
+      .workspace { grid-template-columns: 1fr; }
+      .nav, .side { max-height: 28vh; }
+      .io-grid { grid-template-columns: 1fr; }
+      .transport { grid-template-columns: repeat(3, auto) 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">CONTRACTPACK · DASHBOARD</div>
+    <div class="meta" id="meta">loading…</div>
+    <div class="header-actions">
+      <div class="pill" id="status">idle</div>
+      <button id="btnSettings" class="icon-btn" type="button" title="模型 / Profile 设置" aria-label="Settings">⚙</button>
+    </div>
+    <div class="settings-panel" id="settingsPanel" role="dialog" aria-label="Settings">
+      <h3>Run settings</h3>
+      <label for="profileSelect">Profile</label>
+      <select id="profileSelect"></select>
+      <label class="row-check"><input id="modelsEnabled" type="checkbox" /> 启用模型 (parse.models)</label>
+      <div class="hint">设置全局生效，但只影响后续 Pack；已在队列中或运行中的任务保持入队时的快照。</div>
+    </div>
+  </header>
+  <div class="transport">
+    <button id="btnPick" type="button">选择文件</button>
+    <input id="fileInput" type="file" multiple accept=".docx,.pdf,.doc,.txt,.md,.html,.htm,.rtf,.ofd,.png,.jpg,.jpeg" />
+    <span class="file-label" id="fileLabel">未选择</span>
+    <button id="btnPack" class="primary" type="button">Pack</button>
+    <select id="runSelect" title="切换回放目录"><option value="">(root)</option></select>
+    <button id="btnPlay" type="button">Play</button>
+    <button id="btnReset" type="button">Reset</button>
+    <select id="speed"><option value="1">1×</option><option value="2" selected>2×</option><option value="5">5×</option><option value="10">10×</option><option value="25">25×</option></select>
+    <input id="scrub" type="range" min="0" max="1000" value="0" />
+    <div class="clock" id="clock">0.00s / 0.00s</div>
+    <button id="btnLive" type="button">Live</button>
+  </div>
+  <section class="flame-wrap"><div id="chartRoot" class="hint">loading timeline…</div></section>
+  <section class="workspace">
+    <aside class="nav">
+      <div class="tabs" id="kindTabs">
+        <button data-kind="clauses" class="active" type="button">Clauses</button>
+        <button data-kind="slots" type="button">Slots</button>
+        <button data-kind="units" type="button">Units</button>
+        <button data-kind="tables" type="button">Tables</button>
+        <button data-kind="relations" type="button">Relations</button>
+        <button data-kind="models" type="button">LLM</button>
+      </div>
+      <div class="searchbar">
+        <input id="q" type="search" placeholder="全文检索条款/槽位/单元…" />
+        <button id="btnSearch" type="button">搜</button>
+      </div>
+      <div class="list" id="list"></div>
+    </aside>
+    <section class="preview">
+      <div class="preview-head">
+        <strong id="previewTitle">预览</strong>
+        <span id="previewMeta" class="badge">—</span>
+        <span style="flex:1"></span>
+        <button id="btnExport" type="button" title="导出给下游 LLM">Export LLM</button>
+        <button id="btnCopy" type="button">Copy</button>
+      </div>
+      <div class="preview-body" id="previewBody"><div class="hint">选择文件后点击 Pack，或从左侧 / 时间线查看结果。</div></div>
+    </section>
+    <aside class="side">
+      <h2>History</h2>
+      <div class="list" id="historyList" style="max-height:28%;border-bottom:1px solid var(--border)"></div>
+      <h2>Package</h2>
+      <div class="pkg" id="pkg">—</div>
+      <h2>Selection</h2>
+      <div class="detail" id="detail">点击时间线或左侧列表</div>
+      <h2>Events @ playhead</h2>
+      <div class="events" id="events"></div>
+    </aside>
+  </section>
+<script>
+const state = {
+  spans: [], events: [], models: [], duration: 0, t0: 0, cursor: 0,
+  playing: false, live: false, selectedSpan: null, kind: 'clauses',
+  listItems: [], previewText: '', raf: null, lastTs: 0, pollTimer: null,
+  files: [], settings: null, packing: false, suppressRunChange: false,
+};
+const $ = (id) => document.getElementById(id);
+const fmtMs = (ms) => { const s = ms/1000; return s < 60 ? s.toFixed(2)+'s' : Math.floor(s/60)+'m '+(s%60).toFixed(1)+'s'; };
+async function fetchJSON(url, opts){
+  const r = await fetch(url, Object.assign({cache:'no-store'}, opts||{}));
+  const data = await r.json().catch(() => ({}));
+  if(!r.ok) throw new Error((data && data.error) || (url+' '+r.status));
+  return data;
+}
+
+function statusClass(s){ return s || 'unknown'; }
+
+function renderChart(){
+  const root = $('chartRoot');
+  if(!state.spans.length){ root.innerHTML = '<div class="hint">暂无 spans — 选择文件并 Pack，或打开已有 run</div>'; return; }
+  const dur = Math.max(state.duration, 1);
+  const stages = state.spans.filter(s => s.kind==='stage');
+  const models = state.spans.filter(s => s.kind==='model');
+  let axis = '<div class="axis">';
+  for(let i=0;i<=8;i++){ const p=i/8; axis += `<span style="left:${p*100}%">${fmtMs(dur*p)}</span>`; }
+  axis += '</div>';
+  let rows = '';
+  const addRow = (label, spans, isModel) => {
+    rows += `<div style="display:flex;align-items:center"><div class="lane-label">${label}</div><div class="row ${isModel?'model':''}" style="flex:1">`;
+    for(const s of spans){
+      const left = (s.start_ms/dur)*100;
+      const width = Math.max(((s.end_ms-s.start_ms)/dur)*100, isModel?0.2:0.8);
+      const cls = isModel ? `bar model ${statusClass(s.status)}` : 'bar stage';
+      rows += `<div class="${cls}" data-id="${s.id}" title="${s.label} ${fmtMs(s.end_ms-s.start_ms)}" style="left:${left}%;width:${width}%"><span class="tag">${s.label}</span></div>`;
+    }
+    rows += '</div></div>';
+  };
+  addRow('stages', stages, false);
+  const byStage = new Map();
+  for(const m of models){ const k=m.stage||'model'; if(!byStage.has(k)) byStage.set(k,[]); byStage.get(k).push(m); }
+  for(const [st, list] of byStage) addRow(st, list, true);
+  root.innerHTML = `<div class="chart">${axis}<div class="chart-rows" style="position:relative">${rows}<div class="playhead" id="playhead"></div></div></div>`;
+  root.querySelectorAll('.bar').forEach(el => el.addEventListener('click', () => onSpanClick(el.dataset.id)));
+  updatePlayhead();
+}
+
+function highlightBars(){
+  const t = state.cursor;
+  document.querySelectorAll('.bar').forEach(el => {
+    const span = state.spans.find(s => s.id===el.dataset.id);
+    if(!span) return;
+    el.classList.toggle('dimmed', span.start_ms > t);
+    el.classList.toggle('selected', span.id===state.selectedSpan);
+  });
+}
+
+function updatePlayhead(){
+  const dur = Math.max(state.duration,1);
+  const ph = document.getElementById('playhead');
+  const rows = document.querySelector('.chart-rows');
+  if(ph && rows){ ph.style.left = (72 + (state.cursor/dur)*Math.max(rows.clientWidth-72,0)) + 'px'; }
+  $('clock').textContent = `${fmtMs(state.cursor)} / ${fmtMs(state.duration)}`;
+  highlightBars();
+  const tAbs = state.t0 + state.cursor;
+  const nearby = state.events.map(ev => ({ev, t: Date.parse(ev.ts)})).filter(x => !Number.isNaN(x.t) && x.t <= tAbs).slice(-30).reverse();
+  $('events').innerHTML = nearby.map(({ev}) => {
+    const d=ev.data||{}; return `<div class="ev"><span style="color:var(--dim)">${(ev.ts||'').slice(11,23)}</span> ${ev.type}${ev.stage?' '+ev.stage:''}${d.task?' '+d.task:''}</div>`;
+  }).join('') || '<div class="ev">—</div>';
+}
+
+async function onSpanClick(id){
+  const span = state.spans.find(s => s.id===id);
+  if(!span) return;
+  state.selectedSpan = id;
+  state.cursor = span.start_ms;
+  $('scrub').value = String(Math.round((state.cursor/Math.max(state.duration,1))*1000));
+  updatePlayhead();
+  const d = span.data||{};
+  $('detail').textContent = [
+    `${span.kind} · ${span.label}`,
+    `status: ${span.status||'—'}`,
+    `range: ${fmtMs(span.start_ms)} → ${fmtMs(span.end_ms)}`,
+    d.model?`model: ${d.model}`:null,
+    d.task?`task: ${d.task}`:null,
+    d.unit_id?`unit: ${d.unit_id}`:null,
+    d.tokens_in!=null?`tokens: ${d.tokens_in}→${d.tokens_out}`:null,
+    d.reason_code?`reason: ${d.reason_code}`:null,
+  ].filter(Boolean).join('\n');
+  if(span.kind==='model'){
+    await showModelIO(d.task, d.unit_id, d.attempt);
+  } else if(span.stage && d.clauses!=null){
+    state.kind='clauses'; setActiveKind(); await loadList();
+  }
+}
+
+async function showModelIO(task, unitId, attempt){
+  $('previewTitle').textContent = `LLM · ${task||''} · ${unitId||''}`;
+  const qs = new URLSearchParams({task: task||'', unit_id: unitId||'', attempt: attempt!=null?String(attempt):''});
+  const data = await fetchJSON('/api/model-io?'+qs.toString());
+  if(!data.has_io){
+    $('previewMeta').textContent = 'no I/O on disk';
+    $('previewMeta').className = 'badge warn';
+    state.previewText = '本次运行未落盘 prompt/response。\n请重新 Pack（默认写入 trace/prompts 与 trace/responses），然后刷新本页。\n\nrun meta:\n'+JSON.stringify(data.run||{},null,2);
+    $('previewBody').innerHTML = `<pre>${escapeHtml(state.previewText)}</pre>`;
+    return;
+  }
+  $('previewMeta').textContent = (data.run&&data.run.status)||'io';
+  $('previewMeta').className = 'badge ' + ((data.run&&data.run.status)==='accepted'?'ok': 'warn');
+  state.previewText = `### PROMPT\n${data.prompt||''}\n\n### RESPONSE\n${data.response||''}`;
+  $('previewBody').innerHTML = `<div class="io-grid">
+    <div class="io-pane"><h4>Prompt / Input</h4><pre>${escapeHtml(data.prompt||'(empty)')}</pre></div>
+    <div class="io-pane"><h4>Response / Output</h4><pre>${escapeHtml(data.response||'(empty)')}</pre></div>
+  </div>`;
+}
+
+function escapeHtml(s){ return String(s).replace(/[&<>]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]); }
+
+function setActiveKind(){
+  document.querySelectorAll('#kindTabs button').forEach(b => b.classList.toggle('active', b.dataset.kind===state.kind));
+}
+
+async function loadList(){
+  const q = $('q').value.trim();
+  if(state.kind==='models'){
+    const data = await fetchJSON('/api/models');
+    state.models = data.runs||[];
+    let runs = state.models;
+    if(q) runs = runs.filter(r => JSON.stringify(r).toLowerCase().includes(q.toLowerCase()));
+    $('list').innerHTML = runs.map((r,i) => `
+      <div class="item" data-i="${i}">
+        <span class="k">${r.task}</span>${r.unit_id}
+        <span class="badge ${r.status==='accepted'?'ok':(r.status==='error'?'bad':'warn')}">${r.status}</span>
+        ${r.has_io?'<span class="badge ok">io</span>':'<span class="badge warn">no-io</span>'}
+        <span class="s">${r.model||r.alias} · a${r.attempt} · ${r.tokens_in}/${r.tokens_out}</span>
+      </div>`).join('') || '<div class="hint">无模型调用</div>';
+    $('list').querySelectorAll('.item').forEach(el => el.addEventListener('click', async () => {
+      $('list').querySelectorAll('.item').forEach(x=>x.classList.remove('active')); el.classList.add('active');
+      const r = runs[Number(el.dataset.i)];
+      await showModelIO(r.task, r.unit_id, r.attempt);
+      $('detail').textContent = JSON.stringify(r,null,2);
+    }));
+    return;
+  }
+  if(q){
+    const hits = await fetchJSON('/api/search?q='+encodeURIComponent(q));
+    $('list').innerHTML = (hits.hits||[]).map((h,i)=>`
+      <div class="item" data-kind="${h.kind}" data-id="${h.id}" data-i="${i}">
+        <span class="k">${h.kind}</span>${h.title||h.id}
+        <span class="s">${h.snippet||''}</span>
+      </div>`).join('') || '<div class="hint">无命中</div>';
+    $('list').querySelectorAll('.item').forEach(el => el.addEventListener('click', () => openHit(el.dataset.kind, el.dataset.id, el)));
+    return;
+  }
+  const data = await fetchJSON(`/api/content?kind=${state.kind}&limit=80`);
+  state.listItems = data.items||[];
+  if(state.kind==='clauses'){
+    $('list').innerHTML = state.listItems.map((c,i)=>`
+      <div class="item" data-i="${i}"><span class="k">${c.key||''}</span>${c.number||''} ${c.title||''}
+      <span class="s">${(c.text||'').slice(0,120)}</span></div>`).join('') || '<div class="hint">空</div>';
+  } else if(state.kind==='slots'){
+    $('list').innerHTML = state.listItems.map((s,i)=>`
+      <div class="item" data-i="${i}"><span class="k">${s.name}</span>${s.value}
+      <span class="s">clause ${s.clause} · ${s.source||''}</span></div>`).join('') || '<div class="hint">空</div>';
+  } else if(state.kind==='units'){
+    $('list').innerHTML = state.listItems.map((u,i)=>`
+      <div class="item" data-i="${i}"><span class="k">${u.id}</span>${u.header||''}
+      <span class="s">${u.closure_status} · tokens ${u.tokens}/${u.budget}</span></div>`).join('') || '<div class="hint">空</div>';
+  } else if(state.kind==='tables'){
+    $('list').innerHTML = state.listItems.map((t,i)=>`
+      <div class="item" data-i="${i}"><span class="k">${t.id}</span>page ${t.page}
+      <span class="s">${(t.rows&&t.rows[0]?t.rows[0].join(' | '):'')}</span></div>`).join('') || '<div class="hint">空</div>';
+  } else {
+    $('list').innerHTML = state.listItems.map((r,i)=>`
+      <div class="item" data-i="${i}"><span class="k">${r.type}</span>${r.from} → ${r.to}
+      <span class="s">${r.text||''}</span></div>`).join('') || '<div class="hint">空</div>';
+  }
+  $('list').querySelectorAll('.item').forEach(el => el.addEventListener('click', async () => {
+    $('list').querySelectorAll('.item').forEach(x=>x.classList.remove('active')); el.classList.add('active');
+    const it = state.listItems[Number(el.dataset.i)];
+    await openItem(state.kind, it);
+  }));
+}
+
+async function openHit(kind, id, el){
+  $('list').querySelectorAll('.item').forEach(x=>x.classList.remove('active')); if(el) el.classList.add('active');
+  if(kind==='clause'){ const d=await fetchJSON('/api/clause?key='+encodeURIComponent(id)); await openItem('clauses', d.clause); }
+  else if(kind==='unit'){ const d=await fetchJSON('/api/unit?id='+encodeURIComponent(id)); await openItem('units', d.unit); }
+  else { state.kind = kind==='slot'?'slots':(kind+'s'); $('q').value=id; setActiveKind(); await loadList(); }
+}
+
+async function openItem(kind, it){
+  if(!it){ return; }
+  if(kind==='clauses'){
+    $('previewTitle').textContent = `${it.number||it.key||''} ${it.title||''}`;
+    $('previewMeta').textContent = it.type||'clause';
+    $('previewMeta').className = 'badge ok';
+    state.previewText = it.text||'';
+    const spans = (it.spans||[]).map(s=>`p${s.page} [${(s.char||[]).join(',')}]`).join('; ');
+    $('previewBody').innerHTML = `<h3>${escapeHtml(($('previewTitle').textContent))}</h3>
+      <div style="color:var(--dim);margin-bottom:.6rem">confidence ${it.confidence??'—'} · spans ${spans||'—'} · fingerprint ${(it.fingerprint||'').slice(0,18)}</div>
+      <pre>${escapeHtml(it.text||'')}</pre>
+      ${it.normalized?`<h3>normalized</h3><pre>${escapeHtml(it.normalized)}</pre>`:''}`;
+    $('detail').textContent = JSON.stringify({key:it.key,uid:it.uid,type:it.type,parent:it.parent,children:it.children,spans:it.spans},null,2);
+  } else if(kind==='units'){
+    const full = it.clause_texts ? it : (await fetchJSON('/api/unit?id='+encodeURIComponent(it.id))).unit;
+    $('previewTitle').textContent = full.id + ' · ' + (full.header||'');
+    $('previewMeta').textContent = full.closure_status||'unit';
+    $('previewMeta').className = 'badge '+(full.self_contained?'ok':'warn');
+    const body = (full.clause_texts||[]).map(c=>`### ${c.key}\n${c.text||''}`).join('\n\n')
+      + ((full.closure_texts||[]).length? '\n\n## closure\n'+full.closure_texts.map(c=>`### ${c.key}\n${c.text||''}`).join('\n\n'):'');
+    state.previewText = body;
+    $('previewBody').innerHTML = `<h3>${escapeHtml(full.header||full.id)}</h3>
+      <div style="color:var(--dim)">tokens ${full.tokens}/${full.budget} · dropped ${((full.dropped_refs)||[]).join(', ')||'—'}</div>
+      <pre>${escapeHtml(body)}</pre>`;
+    $('detail').textContent = JSON.stringify({id:full.id,clauses:full.clauses,closure:full.closure,dropped_refs:full.dropped_refs},null,2);
+  } else if(kind==='slots'){
+    $('previewTitle').textContent = it.name;
+    $('previewMeta').textContent = String(it.value);
+    state.previewText = JSON.stringify(it,null,2);
+    $('previewBody').innerHTML = `<pre>${escapeHtml(state.previewText)}</pre>`;
+  } else {
+    state.previewText = JSON.stringify(it,null,2);
+    $('previewTitle').textContent = kind;
+    $('previewBody').innerHTML = `<pre>${escapeHtml(state.previewText)}</pre>`;
+  }
+}
+
+function applySettingsToForm(settings){
+  state.settings = settings;
+  const sel = $('profileSelect');
+  const profiles = settings.profiles || [''];
+  sel.innerHTML = profiles.map(p => `<option value="${escapeHtml(p)}">${p || '默认（无 profile）'}</option>`).join('');
+  sel.value = settings.profile || '';
+  $('modelsEnabled').checked = !!settings.models_enabled;
+}
+
+function updateJobStatus(settings){
+  const s = (settings && settings.job_summary) || {};
+  const active = (settings && (s.queued || s.running));
+  if(active){
+    state.packing = true;
+    $('status').textContent = `packing ${s.done||0}/${s.total||0}` + (s.error ? ` · err ${s.error}` : '');
+    $('status').style.color = 'var(--amber)';
+    $('btnPack').disabled = true;
+  } else if(state.packing && s.total){
+    state.packing = false;
+    $('btnPack').disabled = false;
+    $('status').style.color = '';
+  } else {
+    $('btnPack').disabled = false;
+  }
+}
+
+async function refreshRuns(preferredRel){
+  const data = await fetchJSON('/api/runs');
+  const sel = $('runSelect');
+  const cur = preferredRel != null ? preferredRel : (data.active_run || '');
+  state.suppressRunChange = true;
+  sel.innerHTML = '';
+  const opts = data.runs && data.runs.length
+    ? data.runs
+    : [{rel:'', label:'(root)', package_exist:false}];
+  // Always include root option
+  if(!opts.some(r => r.rel === '')){
+    opts.unshift({rel:'', label:'(root)', package_exist:false});
+  }
+  for(const r of opts){
+    const o = document.createElement('option');
+    o.value = r.rel || '';
+    o.textContent = r.label || r.rel || '(root)';
+    sel.appendChild(o);
+  }
+  sel.value = cur;
+  state.suppressRunChange = false;
+}
+
+async function loadSettings(){
+  const settings = await fetchJSON('/api/settings');
+  applySettingsToForm(settings);
+  updateJobStatus(settings);
+  await refreshRuns(settings.active_run || '');
+  return settings;
+}
+
+async function saveSettings(partial){
+  const settings = await fetchJSON('/api/settings', {
+    method: 'PUT',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify(partial),
+  });
+  applySettingsToForm(settings);
+  updateJobStatus(settings);
+  return settings;
+}
+
+async function loadHistory(){
+  try {
+    const data = await fetchJSON('/api/history?limit=40');
+    const items = data.items || [];
+    const root = $('historyList');
+    if(!items.length){
+      root.innerHTML = '<div class="hint" style="padding:.65rem">暂无历史 — Pack 或 CLI run 后写入 SQLite</div>';
+      return;
+    }
+    root.innerHTML = items.map((h,i) => {
+      const badge = h.status==='done'?'ok':(h.status==='error'?'bad':'warn');
+      const title = h.source_name || h.out_rel || h.id;
+      const meta = [
+        h.created_at ? h.created_at.slice(0,19) : '',
+        h.out_rel || '',
+        h.clauses!=null ? `${h.clauses} clauses` : '',
+        h.profile || (h.models_enabled ? 'models' : 'rules'),
+      ].filter(Boolean).join(' · ');
+      return `<div class="item" data-i="${i}" data-rel="${escapeHtml(h.out_rel||'')}">
+        <span class="k">${escapeHtml(title)}</span>
+        <span class="badge ${badge}">${escapeHtml(h.status)}</span>
+        <span class="s">${escapeHtml(meta)}</span>
+      </div>`;
+    }).join('');
+    root.querySelectorAll('.item').forEach(el => el.addEventListener('click', async () => {
+      const rel = el.dataset.rel || '';
+      // History out_rel may be "dashboard/runs/x" (relative to output/) or "runs/x" (relative to observe out)
+      let target = rel;
+      if(rel.startsWith('dashboard/')) target = rel.slice('dashboard/'.length);
+      else if(rel.includes('/runs/')) {
+        const idx = rel.indexOf('runs/');
+        target = rel.slice(idx);
+      }
+      try {
+        await fetchJSON('/api/active-run', {
+          method:'POST', headers:{'Content-Type':'application/json'},
+          body: JSON.stringify({rel: target}),
+        });
+        state.cursor = 0; $('scrub').value = '0';
+        await loadAll();
+      } catch(err){ alert(String(err)); }
+    }));
+  } catch(err){
+    $('historyList').innerHTML = `<div class="hint">${escapeHtml(String(err))}</div>`;
+  }
+}
+
+async function loadAll(){
+  const [spans, run, pkg, events, settings] = await Promise.all([
+    fetchJSON('/api/spans'), fetchJSON('/api/run'), fetchJSON('/api/package'), fetchJSON('/api/events'),
+    fetchJSON('/api/settings'),
+  ]);
+  state.spans = spans.spans||[]; state.duration = spans.duration_ms||0; state.t0 = spans.t0||0; state.events = events.events||[];
+  applySettingsToForm(settings);
+  updateJobStatus(settings);
+  await refreshRuns(settings.active_run || run.active_run || '');
+  const runLabel = settings.active_run || '(root)';
+  const histN = settings.history_count!=null ? ` · hist ${settings.history_count}` : '';
+  $('meta').textContent = `${run.root_out||run.out||''} · ${runLabel} · ${spans.run_id||'—'} · ${spans.event_count||0} events · ${state.spans.length} spans${histN}`;
+  if(!(settings.job_summary && (settings.job_summary.queued || settings.job_summary.running))){
+    $('status').textContent = pkg.ok ? `tier ${pkg.tier||'?'} · ${pkg.clauses||0} clauses` : 'no package';
+    $('status').style.color = '';
+  }
+  if(pkg.ok){
+    $('pkg').textContent = [
+      `package_id: ${pkg.package_id}`,
+      `source: ${pkg.source}`,
+      `pages ${pkg.pages} · blocks ${pkg.blocks} · clauses ${pkg.clauses} · tables ${pkg.tables||0}`,
+      `slots ${pkg.slots} · relations ${pkg.relations} · units ${pkg.units}`,
+      `model_runs ${pkg.model_runs} · unresolved_refs ${pkg.unresolved_refs}`,
+      run.io_dir ? `io: prompts=${run.io_dir.prompts} responses=${run.io_dir.responses}` : '',
+      settings.history_db ? `history: ${settings.history_db}` : '',
+    ].filter(Boolean).join('\n');
+  } else {
+    $('pkg').textContent = '尚无 package — 选择文件后 Pack';
+  }
+  renderChart(); updatePlayhead(); await loadList(); await loadHistory();
+}
+
+function ensureLive(){
+  if(state.live) return;
+  state.live = true;
+  $('btnLive').classList.add('active');
+  state.pollTimer = setInterval(() => loadAll().catch(console.error), 1200);
+}
+
+function tick(now){
+  if(!state.playing) return;
+  if(!state.lastTs) state.lastTs = now;
+  const speed = Number($('speed').value)||1;
+  state.cursor = Math.min(state.duration, state.cursor + (now-state.lastTs)*speed);
+  state.lastTs = now;
+  $('scrub').value = String(Math.round((state.cursor/Math.max(state.duration,1))*1000));
+  updatePlayhead();
+  if(state.cursor>=state.duration){ state.playing=false; $('btnPlay').textContent='Play'; return; }
+  state.raf = requestAnimationFrame(tick);
+}
+
+$('btnSettings').onclick = (e) => {
+  e.stopPropagation();
+  $('settingsPanel').classList.toggle('open');
+};
+document.addEventListener('click', (e) => {
+  const panel = $('settingsPanel');
+  if(!panel.classList.contains('open')) return;
+  if(panel.contains(e.target) || e.target === $('btnSettings')) return;
+  panel.classList.remove('open');
+});
+$('profileSelect').onchange = async () => {
+  try { await saveSettings({profile: $('profileSelect').value}); }
+  catch(err){ alert(String(err)); await loadSettings(); }
+};
+$('modelsEnabled').onchange = async () => {
+  try { await saveSettings({models_enabled: $('modelsEnabled').checked}); }
+  catch(err){ alert(String(err)); await loadSettings(); }
+};
+
+$('btnPick').onclick = () => $('fileInput').click();
+$('fileInput').onchange = () => {
+  state.files = Array.from($('fileInput').files || []);
+  $('fileLabel').textContent = state.files.length
+    ? (state.files.length === 1 ? state.files[0].name : `${state.files.length} 个文件`)
+    : '未选择';
+};
+$('btnPack').onclick = async () => {
+  if(!state.files.length){ alert('请先选择文件'); return; }
+  const fd = new FormData();
+  for(const f of state.files) fd.append('files', f, f.name);
+  $('btnPack').disabled = true;
+  $('status').textContent = 'packing…';
+  $('status').style.color = 'var(--amber)';
+  try {
+    const res = await fetchJSON('/api/pack', {method:'POST', body: fd});
+    state.packing = true;
+    ensureLive();
+    if(res.active_run) await refreshRuns(res.active_run);
+    await loadAll();
+  } catch(err) {
+    alert(String(err));
+    $('btnPack').disabled = false;
+    $('status').textContent = 'error';
+    $('status').style.color = 'var(--rose)';
+  }
+};
+$('runSelect').onchange = async () => {
+  if(state.suppressRunChange) return;
+  try {
+    await fetchJSON('/api/active-run', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({rel: $('runSelect').value}),
+    });
+    state.cursor = 0; $('scrub').value = '0';
+    await loadAll();
+  } catch(err) {
+    alert(String(err));
+    await refreshRuns();
+  }
+};
+
+$('btnPlay').onclick = () => {
+  state.playing=!state.playing; $('btnPlay').textContent=state.playing?'Pause':'Play'; $('btnPlay').classList.toggle('active',state.playing);
+  if(state.playing){ if(state.cursor>=state.duration) state.cursor=0; state.lastTs=0; state.raf=requestAnimationFrame(tick); }
+};
+$('btnReset').onclick = () => { state.playing=false; $('btnPlay').textContent='Play'; state.cursor=0; $('scrub').value='0'; updatePlayhead(); };
+$('scrub').oninput = () => { state.cursor=(Number($('scrub').value)/1000)*Math.max(state.duration,1); updatePlayhead(); };
+$('btnLive').onclick = () => {
+  state.live=!state.live; $('btnLive').classList.toggle('active',state.live);
+  if(state.live) state.pollTimer=setInterval(()=>loadAll().catch(console.error), 1200);
+  else if(state.pollTimer){ clearInterval(state.pollTimer); state.pollTimer=null; }
+};
+$('kindTabs').onclick = async (e) => {
+  const b = e.target.closest('button[data-kind]'); if(!b) return;
+  state.kind = b.dataset.kind; setActiveKind(); await loadList();
+};
+$('btnSearch').onclick = () => loadList();
+$('q').addEventListener('keydown', e => { if(e.key==='Enter') loadList(); });
+$('btnCopy').onclick = async () => { await navigator.clipboard.writeText(state.previewText||$('previewBody').innerText); $('btnCopy').textContent='Copied'; setTimeout(()=>$('btnCopy').textContent='Copy', 800); };
+$('btnExport').onclick = async () => {
+  const data = await fetchJSON('/api/export/llm');
+  state.previewText = data.markdown||'';
+  $('previewTitle').textContent = 'LLM export';
+  $('previewMeta').textContent = (data.chars||0)+' chars';
+  $('previewBody').innerHTML = `<pre>${escapeHtml(state.previewText)}</pre>`;
+};
+
+loadAll().catch(err => { $('chartRoot').textContent=String(err); $('status').textContent='error'; });
+</script>
+</body>
+</html>

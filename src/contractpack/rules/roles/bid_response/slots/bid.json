@@ -1,0 +1,29 @@
+{
+  "name": "bid",
+  "patterns": [
+    {
+      "id": "bidder_name",
+      "out_name": "bid.bidder",
+      "group_value": 1,
+      "regex": "(?:投标人|应答人|供应商名称)[：:\\s]*([\\u4e00-\\u9fffA-Za-z0-9（）()·]{2,80})"
+    },
+    {
+      "id": "bid_project_name",
+      "out_name": "bid.project",
+      "group_value": 1,
+      "regex": "(?:项目名称|采购项目)[：:\\s]*([\\u4e00-\\u9fffA-Za-z0-9（）()《》\\-—_·\\s]{2,80})"
+    },
+    {
+      "id": "bid_deviation",
+      "out_name": "bid.deviation",
+      "group_value": 1,
+      "regex": "(?:技术偏离|商务偏离|偏离情况)[：:\\s]*([\\u4e00-\\u9fffA-Za-z0-9（）()、，,。；;\\s]{2,120})"
+    },
+    {
+      "id": "bid_response_item",
+      "out_name": "bid.response_item",
+      "group_value": 1,
+      "regex": "(?:响应条款|应答条款|响应情况)[：:\\s]*([\\u4e00-\\u9fffA-Za-z0-9（）()、，,。；;\\s]{2,120})"
+    }
+  ]
+}

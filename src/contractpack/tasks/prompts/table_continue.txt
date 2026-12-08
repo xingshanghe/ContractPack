@@ -1,0 +1,4 @@
+Task: decide if a table continues across the page break.
+Header: {{header}}
+New page text: {{text}}
+Return JSON: {"continued": bool, "rows": array, "new_header": bool|null, "confidence": number}.

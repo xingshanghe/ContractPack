@@ -1,0 +1,34 @@
+{
+  "patterns": [
+    {
+      "id": "article_ref",
+      "type": "ref",
+      "regex": "第([一二三四五六七八九十百千零〇0-9]+)条"
+    },
+    {
+      "id": "dot_ref",
+      "type": "ref",
+      "regex": "第?(\\d+(?:\\.\\d+)*)条"
+    },
+    {
+      "id": "attachment_ref",
+      "type": "ref",
+      "regex": "附件([一二三四五六七八九十\\d]+)"
+    },
+    {
+      "id": "anaphora",
+      "type": "ref",
+      "regex": "(上述|该条|本条)"
+    },
+    {
+      "id": "definition",
+      "type": "def",
+      "regex": "[\"“]([^\"”]{1,40})[\"”]\\s*(?:指|是指|意为)"
+    },
+    {
+      "id": "precedence",
+      "type": "precedence",
+      "regex": "(?:以本条为准|冲突时以[^，。；]{1,40}为准)"
+    }
+  ]
+}

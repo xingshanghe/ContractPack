@@ -1,0 +1,50 @@
+# Local Ollama profile (OpenAI-compatible API on :11434).
+# Usage:
+#   contractpack --profile ollama models ping
+#   contractpack --profile ollama run workspace/input/sample.docx --out workspace/output/ollama --units
+#   make pack PROFILE=ollama OUT=workspace/output/ollama
+#
+# Prefer llama3.2 for reliable JSON. Switch mid to qwen3:4b once validated.
+
+[parse]
+models = true
+
+[cache]
+enabled = true
+backend = "sqlite"
+dir = ".contractpack/cache"
+
+[models]
+timeout_s = 120.0
+
+[models.providers.ollama]
+type = "openai_compat"
+base_url = "http://127.0.0.1:11434/v1"
+timeout_s = 120.0
+
+[models.aliases.small]
+provider = "ollama"
+model = "llama3.2:latest"
+model_ver = "llama3.2:latest@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+[models.aliases.mid]
+provider = "ollama"
+model = "llama3.2:latest"
+model_ver = "llama3.2:latest@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+# Keep budgets modest for local latency; bump if you use larger models.
+[models.tasks.is_heading]
+model = "small"
+budget_out = 120
+
+[models.tasks.extract_slots]
+model = "mid"
+budget_out = 400

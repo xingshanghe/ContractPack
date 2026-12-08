@@ -1,0 +1,226 @@
+{
+  "schema_version": 1,
+  "diagram_type": "dataflow",
+  "meta": {
+    "title": "Contract Package 数据流",
+    "subtitle": "原文 → 可定位结构 → 槽位/关系 → 可复现交付物",
+    "output": "contractpack-package.html",
+    "quality_profile": "showcase",
+    "visual_preset": "editorial",
+    "viewBox": [1100, 720],
+    "views": [
+      {
+        "id": "locate",
+        "label": "可定位",
+        "focus": ["source", "blocks", "clauses"],
+        "note": "每一段文本都能落回页码、字符区间与 bbox。"
+      },
+      {
+        "id": "facts",
+        "label": "事实层",
+        "focus": ["clauses", "slots", "relations"],
+        "note": "只抽事实与结构关系，不做好坏判断。"
+      },
+      {
+        "id": "deliver",
+        "label": "交付与账本",
+        "focus": ["slots", "relations", "package", "ledger"],
+        "note": "包是唯一契约；ledger 让损失可见。"
+      }
+    ]
+  },
+  "stages": [
+    { "label": "原文" },
+    { "label": "版面" },
+    { "label": "结构" },
+    { "label": "事实" },
+    { "label": "交付" }
+  ],
+  "nodes": [
+    {
+      "id": "source",
+      "type": "external",
+      "label": "Source Blob",
+      "stage": 0,
+      "row": 2,
+      "sublabel": "sha256 内容寻址",
+      "tag": "input"
+    },
+    {
+      "id": "blocks",
+      "type": "backend",
+      "label": "Blocks",
+      "stage": 1,
+      "row": 2,
+      "sublabel": "bbox · reading order"
+    },
+    {
+      "id": "clauses",
+      "type": "backend",
+      "label": "Clauses",
+      "stage": 2,
+      "row": 1,
+      "sublabel": "key · uid · fingerprint",
+      "tag": "稳定身份"
+    },
+    {
+      "id": "tables",
+      "type": "database",
+      "label": "Tables",
+      "stage": 2,
+      "row": 3,
+      "sublabel": "cells · spans"
+    },
+    {
+      "id": "slots",
+      "type": "backend",
+      "label": "Slots",
+      "stage": 3,
+      "row": 0,
+      "sublabel": "value + norm_ops"
+    },
+    {
+      "id": "relations",
+      "type": "messagebus",
+      "label": "Relations",
+      "stage": 3,
+      "row": 2,
+      "sublabel": "ref / def / precedence"
+    },
+    {
+      "id": "package",
+      "type": "cloud",
+      "label": "Package",
+      "stage": 4,
+      "row": 1,
+      "sublabel": "cp/1.0 + units",
+      "tag": "唯一契约"
+    },
+    {
+      "id": "ledger",
+      "type": "security",
+      "label": "Ledger",
+      "stage": 4,
+      "row": 3,
+      "sublabel": "失败/低置信/悬空"
+    }
+  ],
+  "flows": [
+    {
+      "id": "source-blocks",
+      "from": "source",
+      "to": "blocks",
+      "label": "parse/OCR",
+      "classification": "non-PII text",
+      "variant": "emphasis"
+    },
+    {
+      "id": "blocks-clauses",
+      "from": "blocks",
+      "to": "clauses",
+      "label": "structure",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "left",
+      "labelDy": -24
+    },
+    {
+      "id": "blocks-tables",
+      "from": "blocks",
+      "to": "tables",
+      "label": "table atoms",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "labelDy": 24
+    },
+    {
+      "id": "clauses-slots",
+      "from": "clauses",
+      "to": "slots",
+      "label": "fact extract",
+      "classification": "values + spans",
+      "variant": "emphasis",
+      "fromSide": "top",
+      "toSide": "left",
+      "labelDy": -28
+    },
+    {
+      "id": "clauses-relations",
+      "from": "clauses",
+      "to": "relations",
+      "label": "cite/define",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left",
+      "labelDy": 28
+    },
+    {
+      "id": "tables-relations",
+      "from": "tables",
+      "to": "relations",
+      "label": "cell cites",
+      "variant": "dashed",
+      "fromSide": "right",
+      "toSide": "bottom",
+      "labelDy": 36
+    },
+    {
+      "id": "slots-package",
+      "from": "slots",
+      "to": "package",
+      "label": "slot facts",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "top",
+      "labelDy": -24
+    },
+    {
+      "id": "relations-package",
+      "from": "relations",
+      "to": "package",
+      "label": "edges + units",
+      "variant": "emphasis",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "relations-ledger",
+      "from": "relations",
+      "to": "ledger",
+      "label": "unresolved",
+      "classification": "loss account",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "left",
+      "labelDy": 28
+    },
+    {
+      "id": "package-ledger",
+      "from": "package",
+      "to": "ledger",
+      "label": "coverage",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 40
+    }
+  ],
+  "cards": [
+    {
+      "dot": "emerald",
+      "title": "下游承诺",
+      "items": [
+        "spans 可回原文；fingerprint 供粗匹配",
+        "不提供 risk / finding / recommendation 字段"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "有损但可计量",
+      "items": [
+        "normalized 分层：无损文本 vs 有损值",
+        "ledger 记录低置信、失败页、悬空引用"
+      ]
+    }
+  ]
+}

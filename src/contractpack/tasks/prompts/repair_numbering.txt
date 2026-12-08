@@ -1,0 +1,4 @@
+Task: repair missing or broken clause numbering.
+Clause text: {{text}}
+Neighbor header: {{header}}
+Return JSON: {"number": string, "level": int, "parent_path": string|null, "confidence": number}.

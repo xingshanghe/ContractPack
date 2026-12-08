@@ -1,0 +1,63 @@
+{
+  "rules_ver": "rules-1.0.0",
+  "patterns": [
+    {
+      "id": "cn_article",
+      "regex": "^第[一二三四五六七八九十百千零〇0-9]+条",
+      "level": 1,
+      "weight": 0.40
+    },
+    {
+      "id": "cn_chapter",
+      "regex": "^第[一二三四五六七八九十百千零〇0-9]+章",
+      "level": 1,
+      "weight": 0.40
+    },
+    {
+      "id": "cn_section",
+      "regex": "^第[一二三四五六七八九十百千零〇0-9]+节",
+      "level": 2,
+      "weight": 0.40
+    },
+    {
+      "id": "dot_number",
+      "regex": "^\\d+(?:\\.\\d+)+(?=\\s|\\u3000|$|[\\u4e00-\\u9fff])",
+      "level": null,
+      "weight": 0.40,
+      "level_from_dots": true
+    },
+    {
+      "id": "cn_paren",
+      "regex": "^[（(][一二三四五六七八九十百]+[)）]",
+      "level": 3,
+      "weight": 0.40
+    },
+    {
+      "id": "digit_paren",
+      "regex": "^[（(]\\d+[）)]",
+      "level": 3,
+      "weight": 0.40
+    },
+    {
+      "id": "cn_enum",
+      "regex": "^[一二三四五六七八九十百]+、",
+      "level": 2,
+      "weight": 0.40
+    },
+    {
+      "id": "digit_dot",
+      "regex": "^\\d+[.、](?!\\d)",
+      "level": 2,
+      "weight": 0.40
+    }
+  ],
+  "scoring": {
+    "number_hit": 0.40,
+    "style_heading": 0.25,
+    "font_anomaly": 0.10,
+    "short_line": 0.10,
+    "neighbor_consistency": 0.15
+  },
+  "short_line_max_chars": 40,
+  "attachment_regex": "^附件[一二三四五六七八九十\\d]+"
+}

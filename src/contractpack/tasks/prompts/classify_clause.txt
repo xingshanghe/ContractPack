@@ -1,0 +1,3 @@
+Task: classify the clause into a structural type label (e.g. payment, delivery, other).
+Clause: {{text}}
+Return {"type": string, "confidence": number}. Type is a label only.

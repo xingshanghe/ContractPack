@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "contractpack"
-version = "0.0.1"
+version = "0.1.0"
 description = "Structure-first, evidence-anchored parsing engine for large contracts."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -13,7 +13,7 @@ license-files = ["LICENSE"]
 authors = [{ name = "ContractPack Team" }]
 keywords = ["contracts", "document-parsing", "legal-tech", "structured-extraction"]
 classifiers = [
-  "Development Status :: 2 - Pre-Alpha",
+  "Development Status :: 3 - Alpha",
   "Intended Audience :: Developers",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.10",
@@ -22,12 +22,23 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Text Processing",
 ]
+dependencies = [
+  "python-docx>=1.1",
+  "pypdf>=5.0",
+  "jsonschema>=4.23",
+  "striprtf>=0.0.26",
+  "tomli>=2.0; python_version < '3.11'",
+]
+# Optional extras: [observe] Textual TUI, [ocr] / [ocr-paddle] for scan PDFs.
 
 [project.scripts]
 contractpack = "contractpack.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "build>=1.2", "twine>=5", "ruff>=0.6"]
+dev = ["pytest>=8", "build>=1.2", "twine>=5", "ruff>=0.6", "reportlab>=4"]
+ocr = ["pytesseract>=0.3.10", "Pillow>=10", "pypdfium2>=4"]
+ocr-paddle = ["paddleocr>=2.7", "Pillow>=10", "pypdfium2>=4"]
+observe = ["textual>=1.0"]
 
 [project.urls]
 Homepage = "https://github.com/xingshanghe/ContractPack"
@@ -35,6 +46,12 @@ Repository = "https://github.com/xingshanghe/ContractPack"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/contractpack"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"schemas/package.schema.json" = "contractpack/schemas/package.schema.json"
+"schemas/config.schema.json" = "contractpack/schemas/config.schema.json"
+"src/contractpack/rules" = "contractpack/rules"
+"src/contractpack/observe/static" = "contractpack/observe/static"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

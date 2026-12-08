@@ -1,0 +1,6 @@
+Task: decide whether the block is a clause heading.
+Block: {{text}}
+Prev: {{prev}}
+Next: {{next}}
+Output JSON only: {"is_heading": bool, "level": int|null, "confidence": number}.
+Use style and neighbors. Do not judge legal quality.

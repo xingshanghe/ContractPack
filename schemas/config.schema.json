@@ -1,0 +1,169 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xingshanghe/ContractPack/schemas/config.schema.json",
+  "title": "ContractPack Config",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "engine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "max_bytes": { "type": "integer", "minimum": 1 },
+        "fail_fast": { "type": "boolean" }
+      }
+    },
+    "route": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "rules_ver": { "type": "string" },
+        "pdf_text_full": { "type": "number", "minimum": 0, "maximum": 1 },
+        "pdf_text_min": { "type": "number", "minimum": 0, "maximum": 1 },
+        "chars_per_page": { "type": "integer", "minimum": 1 },
+        "max_pages": { "type": "integer", "minimum": 1 },
+        "ocr_engine": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "paddle",
+            "paddleocr",
+            "paddleocr_vl",
+            "tesseract",
+            "none",
+            "stub",
+            "off"
+          ]
+        },
+        "ocr_lang": { "type": "string", "minLength": 1 },
+        "ocr_dpi": { "type": "integer", "minimum": 72, "maximum": 600 }
+      }
+    },
+    "parse": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "stages": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["S0", "S1", "S2", "S3", "S4", "S5", "S6"]
+          }
+        },
+        "models": { "type": "boolean" },
+        "doc_role": {
+          "type": "string",
+          "enum": ["contract", "tender", "bid_response"]
+        },
+        "heading_threshold": { "type": "number" },
+        "heading_ambiguous_low": { "type": "number" },
+        "orphan_confidence": { "type": "number" },
+        "slot_min_confidence": { "type": "number" },
+        "slot_fuzzy": { "type": "number" },
+        "max_clause_chars": { "type": "integer", "minimum": 1 },
+        "units_budget": { "type": "integer", "minimum": 1 },
+        "chars_per_token": { "type": "number", "exclusiveMinimum": 0 }
+      }
+    },
+    "models": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "gpu_concurrency": { "type": "integer", "minimum": 1 },
+        "doc_concurrency": { "type": "integer", "minimum": 1 },
+        "timeout_s": { "type": "number", "exclusiveMinimum": 0 },
+        "providers": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["type"],
+            "properties": {
+              "type": { "type": "string", "enum": ["openai_compat", "llama_cpp", "fake"] },
+              "base_url": { "type": ["string", "null"] },
+              "api_key_env": { "type": ["string", "null"] },
+              "timeout_s": { "type": "number" },
+              "fixture_dir": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "aliases": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["provider", "model", "model_ver", "context_window"],
+            "properties": {
+              "provider": { "type": "string" },
+              "model": { "type": "string" },
+              "model_ver": { "type": "string" },
+              "context_window": { "type": "integer", "minimum": 1 },
+              "json_schema": { "type": "boolean" },
+              "vision": { "type": "boolean" },
+              "grammar": {
+                "type": "string",
+                "enum": ["json_schema", "gbnf", "none"]
+              }
+            }
+          }
+        },
+        "tasks": {
+          "type": "object",
+          "propertyNames": {
+            "enum": [
+              "page_triage",
+              "is_heading",
+              "repair_numbering",
+              "extract_slots",
+              "link_ref",
+              "match_definition",
+              "table_continue",
+              "table_structure",
+              "classify_clause"
+            ]
+          },
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "model": { "type": ["string", "null"] },
+              "escalate_to": { "type": ["string", "null"] },
+              "batch_max": { "type": ["integer", "null"], "minimum": 1, "maximum": 8 },
+              "budget_in": { "type": ["integer", "null"], "minimum": 1 },
+              "budget_out": { "type": ["integer", "null"], "minimum": 1 },
+              "timeout_s": { "type": ["number", "null"] },
+              "temperature": {
+                "type": ["number", "null"],
+                "minimum": 0,
+                "maximum": 0.2
+              },
+              "seed": { "type": ["integer", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "cache": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "backend": { "type": "string", "enum": ["sqlite", "memory", "none"] },
+        "dir": { "type": "string" },
+        "ttl_days": { "type": "integer", "minimum": 1 },
+        "store_failures": { "type": "boolean" }
+      }
+    },
+    "telemetry": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "log_jsonl": { "type": "boolean" },
+        "store_prompts": { "type": "boolean" },
+        "store_responses": { "type": "boolean" },
+        "otel": { "type": "boolean" },
+        "redact_pii": { "type": "boolean" }
+      }
+    }
+  }
+}

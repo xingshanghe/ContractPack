@@ -1,0 +1,452 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/xingshanghe/ContractPack/schemas/package.schema.json",
+  "title": "Contract Package",
+  "description": "cp/1.0 — structure-first, evidence-anchored parse package. No review/compare fields.",
+  "type": "object",
+  "required": [
+    "package_version",
+    "run",
+    "document",
+    "blocks",
+    "clauses",
+    "tables",
+    "slots",
+    "relations",
+    "units",
+    "ledger"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "package_version": { "const": "cp/1.0" },
+    "package_id": { "type": "string", "pattern": "^pkg_[0-9a-z]{26}$" },
+    "package_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+    "run": { "$ref": "#/$defs/run" },
+    "document": { "$ref": "#/$defs/document" },
+    "blocks": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/block" }
+    },
+    "clauses": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/clause" }
+    },
+    "tables": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/table" }
+    },
+    "slots": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/slot" }
+    },
+    "relations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/relation" }
+    },
+    "units": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/unit" }
+    },
+    "ledger": { "$ref": "#/$defs/ledger" },
+    "contract_set": { "$ref": "#/$defs/contractSet" },
+    "attachment_refs": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/attachmentRef" }
+    }
+  },
+  "$defs": {
+    "bbox": {
+      "type": "array",
+      "minItems": 4,
+      "maxItems": 4,
+      "items": { "type": "number" }
+    },
+    "charSpan": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 2,
+      "items": { "type": "integer", "minimum": 0 }
+    },
+    "normOp": {
+      "type": "object",
+      "required": ["op", "lossless"],
+      "additionalProperties": false,
+      "properties": {
+        "op": { "type": "string" },
+        "lossless": { "type": "boolean" },
+        "before": { "type": ["string", "number", "null"] },
+        "after": { "type": ["string", "number", "null"] }
+      }
+    },
+    "span": {
+      "type": "object",
+      "required": ["page", "char"],
+      "additionalProperties": false,
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "char": { "$ref": "#/$defs/charSpan" },
+        "bbox": { "$ref": "#/$defs/bbox" }
+      }
+    },
+    "pageStatus": {
+      "type": "string",
+      "enum": ["ok", "partial", "failed"]
+    },
+    "pageMapEntry": {
+      "type": "object",
+      "required": ["page", "width", "height", "status"],
+      "additionalProperties": false,
+      "properties": {
+        "page": { "type": "integer", "minimum": 1 },
+        "width": { "type": "number" },
+        "height": { "type": "number" },
+        "status": { "$ref": "#/$defs/pageStatus" },
+        "coverage": { "type": "number", "minimum": 0, "maximum": 1 },
+        "adapter": { "type": "string" },
+        "page_id": { "type": "string" },
+        "reason_code": { "type": "string" }
+      }
+    },
+    "run": {
+      "type": "object",
+      "required": ["run_id", "input_sha256", "pipeline", "route", "versions"],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": { "type": "string" },
+        "input_sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" },
+        "pipeline": { "type": "string" },
+        "config_hash": { "type": "string" },
+        "route": { "$ref": "#/$defs/routePlan" },
+        "versions": {
+          "type": "object",
+          "additionalProperties": {
+            "oneOf": [
+              { "type": "string" },
+              { "type": "object", "additionalProperties": { "type": "string" } }
+            ]
+          }
+        },
+        "model_runs": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/modelRun" }
+        },
+        "started_at": { "type": "string" },
+        "finished_at": { "type": "string" },
+        "replay_of": { "type": ["string", "null"] }
+      }
+    },
+    "modelRun": {
+      "type": "object",
+      "required": [
+        "task",
+        "task_ver",
+        "unit_id",
+        "attempt",
+        "alias",
+        "model",
+        "model_ver",
+        "prompt_hash",
+        "output_hash",
+        "tokens_in",
+        "tokens_out",
+        "finish",
+        "calibrated",
+        "status"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "task": { "type": "string" },
+        "task_ver": { "type": "string" },
+        "unit_id": { "type": "string" },
+        "attempt": { "type": "integer", "minimum": 0 },
+        "alias": { "type": "string" },
+        "model": { "type": "string" },
+        "model_ver": { "type": "string" },
+        "prompt_hash": { "type": "string" },
+        "output_hash": { "type": "string" },
+        "tokens_in": { "type": "integer", "minimum": 0 },
+        "tokens_out": { "type": "integer", "minimum": 0 },
+        "finish": { "type": "string" },
+        "confidence": { "type": ["number", "null"] },
+        "calibrated": { "type": "boolean" },
+        "status": { "type": "string" },
+        "reason_code": { "type": ["string", "null"] }
+      }
+    },
+    "routePlan": {
+      "type": "object",
+      "required": ["route_id", "adapter_chain", "page_routes", "tier"],
+      "additionalProperties": false,
+      "properties": {
+        "route_id": { "type": "string" },
+        "adapter_chain": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "page_routes": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        },
+        "tier": { "type": "string", "enum": ["A", "B", "C"] },
+        "expected_warnings": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "probe": { "type": "object", "additionalProperties": true },
+        "fallbacks": {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true }
+        },
+        "explain": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "document": {
+      "type": "object",
+      "required": ["doc_id", "source", "format", "pages", "quality", "page_map"],
+      "additionalProperties": false,
+      "properties": {
+        "doc_id": { "type": "string", "pattern": "^doc_[0-9a-z]{26}$" },
+        "source": { "type": "string" },
+        "format": { "type": "string" },
+        "doc_role": {
+          "type": "string",
+          "enum": ["contract", "tender", "bid_response"]
+        },
+        "pages": { "type": "integer", "minimum": 0 },
+        "quality": {
+          "type": "object",
+          "required": ["tier"],
+          "additionalProperties": false,
+          "properties": {
+            "tier": { "type": "string", "enum": ["A", "B", "C"] },
+            "text_ratio": { "type": "number" },
+            "ocr_pages": {
+              "type": "array",
+              "items": { "type": "integer" }
+            },
+            "warnings": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        },
+        "page_map": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/pageMapEntry" }
+        }
+      }
+    },
+    "block": {
+      "type": "object",
+      "required": ["id", "page", "type", "text", "order"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "page": { "type": "integer", "minimum": 1 },
+        "bbox": { "$ref": "#/$defs/bbox" },
+        "type": { "type": "string" },
+        "text": { "type": "string" },
+        "style": { "type": "object", "additionalProperties": true },
+        "order": { "type": "integer", "minimum": 0 },
+        "char_span": { "$ref": "#/$defs/charSpan" }
+      }
+    },
+    "clause": {
+      "type": "object",
+      "required": ["key", "uid", "text", "spans"],
+      "additionalProperties": false,
+      "properties": {
+        "key": { "type": "string" },
+        "uid": { "type": "string" },
+        "path": { "type": "array", "items": { "type": "string" } },
+        "level": { "type": "integer" },
+        "number": { "type": "string" },
+        "title": { "type": "string" },
+        "text": { "type": "string" },
+        "normalized": { "type": "string" },
+        "norm_ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/normOp" }
+        },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/span" }
+        },
+        "type": { "type": "string" },
+        "parent": { "type": ["string", "null"] },
+        "children": { "type": "array", "items": { "type": "string" } },
+        "confidence": { "type": "number" },
+        "source": { "type": "string" },
+        "fingerprint": { "type": "string" }
+      }
+    },
+    "tableCell": {
+      "type": "object",
+      "required": ["r", "c", "text"],
+      "additionalProperties": false,
+      "properties": {
+        "r": { "type": "integer", "minimum": 0 },
+        "c": { "type": "integer", "minimum": 0 },
+        "rowspan": { "type": "integer", "minimum": 1 },
+        "colspan": { "type": "integer", "minimum": 1 },
+        "bbox": { "$ref": "#/$defs/bbox" },
+        "spans": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/span" }
+        },
+        "text": { "type": "string" }
+      }
+    },
+    "table": {
+      "type": "object",
+      "required": ["id", "page"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "page": { "type": "integer", "minimum": 1 },
+        "bbox": { "$ref": "#/$defs/bbox" },
+        "rows": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "items": { "type": "string" }
+          }
+        },
+        "cells": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/tableCell" }
+        },
+        "header_rows": { "type": "integer", "minimum": 0 },
+        "merged": {
+          "type": "array",
+          "items": { "type": "object", "additionalProperties": true }
+        },
+        "cross_page": { "type": "boolean" },
+        "table_group_id": { "type": ["string", "null"] },
+        "continuation_of": { "type": ["string", "null"] },
+        "confidence": { "type": "number" }
+      }
+    },
+    "slot": {
+      "type": "object",
+      "required": ["id", "clause", "name", "value"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "clause": { "type": "string" },
+        "name": { "type": "string" },
+        "value": { "type": "string" },
+        "normalized": { "type": ["object", "string", "number", "null"] },
+        "norm_ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/normOp" }
+        },
+        "span": { "$ref": "#/$defs/span" },
+        "confidence": { "type": "number" },
+        "source": { "type": "string" }
+      }
+    },
+    "relation": {
+      "type": "object",
+      "required": ["from", "to", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "from": { "type": "string" },
+        "to": { "type": ["string", "null"] },
+        "type": { "type": "string" },
+        "text": { "type": "string" },
+        "confidence": { "type": "number" },
+        "resolved_to": { "type": ["string", "null"] }
+      }
+    },
+    "unit": {
+      "type": "object",
+      "required": ["id", "clauses", "tokens", "budget"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "clauses": { "type": "array", "items": { "type": "string" } },
+        "header": { "type": "string" },
+        "closure": { "type": "array", "items": { "type": "string" } },
+        "closure_status": {
+          "type": "string",
+          "enum": ["closed", "partial", "open"]
+        },
+        "dropped_refs": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "truncated_at": { "type": ["string", "null"] },
+        "self_contained": { "type": "boolean" },
+        "tokens": { "type": "integer", "minimum": 0 },
+        "budget": { "type": "integer", "minimum": 0 },
+        "degrade": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "ledger": {
+      "type": "object",
+      "required": [
+        "clauses_total",
+        "clauses_parsed",
+        "low_confidence",
+        "failed_pages",
+        "skipped_tables",
+        "unresolved_refs"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "clauses_total": { "type": "integer", "minimum": 0 },
+        "clauses_parsed": { "type": "integer", "minimum": 0 },
+        "low_confidence": { "type": "integer", "minimum": 0 },
+        "failed_pages": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "partial_pages": {
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "skipped_tables": { "type": "integer", "minimum": 0 },
+        "unresolved_refs": { "type": "integer", "minimum": 0 },
+        "unresolved_set_refs": { "type": "integer", "minimum": 0 },
+        "dropped_refs": { "type": "integer", "minimum": 0 },
+        "blocks_total": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "contractSet": {
+      "type": "object",
+      "required": ["set_id", "docs"],
+      "additionalProperties": false,
+      "properties": {
+        "set_id": { "type": "string" },
+        "docs": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["doc_id", "role", "order"],
+            "additionalProperties": false,
+            "properties": {
+              "doc_id": { "type": "string" },
+              "role": {
+                "type": "string",
+                "enum": ["main", "attachment", "amendment"]
+              },
+              "order": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    },
+    "attachmentRef": {
+      "type": "object",
+      "required": ["label"],
+      "additionalProperties": false,
+      "properties": {
+        "label": { "type": "string" },
+        "doc_id": { "type": ["string", "null"] },
+        "set_id": { "type": ["string", "null"] },
+        "resolved": { "type": "boolean" }
+      }
+    }
+  }
+}

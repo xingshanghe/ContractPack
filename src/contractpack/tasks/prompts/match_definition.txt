@@ -1,0 +1,4 @@
+Task: match a quoted term to a definition candidate.
+Text: {{text}}
+Candidates: {{candidates}}
+Return JSON: {"target_id": string|null, "confidence": number}.

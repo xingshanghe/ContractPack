@@ -1,0 +1,14 @@
+{
+  "rules_ver": "rules-1.0.0",
+  "files": {
+    "numbering.json": "sha256:1cea0ee409af997196a659087672d793ebea2bd907cbceb5ceb670d7600f326c",
+    "refs.json": "sha256:0335bc2d54db861e61dfa88f5b9dc1a89eaec6dc5cda68f78a00b53dfd4c53e6",
+    "roles/bid_response/slots/bid.json": "sha256:e0e0fce7e86b34862c5116d29a3a84bacb51a7a4f5d82624a81ddd6e98e4fb07",
+    "roles/tender/slots/tender.json": "sha256:cf393f0be2cac1930f51057935c8a1e286f38283b6d5f811e3b6b95a4e48aeb0",
+    "slots/amount.json": "sha256:3a44fbf1a6dd71e0c30ab06409a14aa14e8c537619ef07e98191d885dfe5c137",
+    "slots/date.json": "sha256:c80780fc423aed52df05a83ca707fdd43e12efbda2f8c934749ada8212372221",
+    "slots/header.json": "sha256:7712f6b7ac7016649d967cc22869be68b32a0ef70709029766957695fa72e716",
+    "slots/party.json": "sha256:1a8228da5531dc760ead0c04197be22a3108eac5e3b91957b1cec953d9d87734",
+    "slots/ratio.json": "sha256:24cd29051666b4877c959441ce91e021e357e9a63460c99c4c7b75cc91420e80"
+  }
+}

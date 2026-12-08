@@ -1,0 +1,293 @@
+{
+  "schema_version": 1,
+  "diagram_type": "architecture",
+  "meta": {
+    "title": "ContractPack 系统架构",
+    "subtitle": "只解析不审阅 · Engine facade → S0–S6 → Contract Package",
+    "output": "contractpack-system.html",
+    "quality_profile": "showcase",
+    "visual_preset": "blueprint",
+    "views": [
+      {
+        "id": "happy-path",
+        "label": "主路径：输入到包",
+        "focus": ["callers", "cli", "engine", "stages", "pkg", "consumers"],
+        "note": "从 CLI/库入口到 Contract Package，再到下游审阅/比对消费者。"
+      },
+      {
+        "id": "rules-first",
+        "label": "规则优先",
+        "focus": ["stages", "rules", "executor", "pkg"],
+        "note": "结构/槽位/关系先走规则包；不确定才进 TaskExecutor。"
+      },
+      {
+        "id": "model-assist",
+        "label": "小模型补不确定",
+        "focus": ["executor", "prompts", "gateway", "cache", "adapters"],
+        "note": "执行器统一预算、缓存、回验与遥测；阶段代码不直接调网关。"
+      },
+      {
+        "id": "trust-boundary",
+        "label": "信任与边界",
+        "focus": ["config", "stages", "pkg", "consumers"],
+        "note": "Scope/配置闸门挡住审阅类能力；包是唯一对外契约。"
+      }
+    ]
+  },
+  "layout": {
+    "mode": "grid",
+    "cols": 6,
+    "origin": [36, 96],
+    "gapX": 32,
+    "gapY": 72,
+    "cellW": 128,
+    "cellH": 62
+  },
+  "components": [
+    {
+      "id": "callers",
+      "type": "external",
+      "label": "调用方",
+      "sublabel": "人 / 脚本 / 服务",
+      "row": 1,
+      "col": 0
+    },
+    {
+      "id": "cli",
+      "type": "frontend",
+      "label": "CLI / Library",
+      "sublabel": "parse · package · verify",
+      "row": 1,
+      "col": 1,
+      "tag": "cli.py"
+    },
+    {
+      "id": "engine",
+      "type": "backend",
+      "label": "Engine",
+      "sublabel": "facade 组合根",
+      "row": 1,
+      "col": 2,
+      "tag": "engine.py"
+    },
+    {
+      "id": "stages",
+      "type": "backend",
+      "label": "S0–S6 Stages",
+      "sublabel": "ingest→route→parse→…",
+      "row": 1,
+      "col": 3,
+      "tag": "pipeline"
+    },
+    {
+      "id": "pkg",
+      "type": "backend",
+      "label": "Package Builder",
+      "sublabel": "cp/1.0 + hashing",
+      "row": 1,
+      "col": 4,
+      "tag": "canonical JSON"
+    },
+    {
+      "id": "consumers",
+      "type": "external",
+      "label": "下游消费者",
+      "sublabel": "审阅 / 比对 / LLM",
+      "row": 1,
+      "col": 5,
+      "tag": "out of scope"
+    },
+    {
+      "id": "config",
+      "type": "security",
+      "label": "Config + Scope",
+      "sublabel": "白名单 · 预算闸",
+      "row": 0,
+      "col": 2,
+      "tag": "models=false 默认"
+    },
+    {
+      "id": "rules",
+      "type": "database",
+      "label": "Rule Packs",
+      "sublabel": "numbering · slots · refs",
+      "row": 0,
+      "col": 3,
+      "tag": "rules_ver"
+    },
+    {
+      "id": "executor",
+      "type": "backend",
+      "label": "TaskExecutor",
+      "sublabel": "仅补不确定单元",
+      "row": 2,
+      "col": 3,
+      "tag": "tasks/"
+    },
+    {
+      "id": "prompts",
+      "type": "messagebus",
+      "label": "PromptRegistry",
+      "sublabel": "模板 · hash · few-shot",
+      "row": 2,
+      "col": 2
+    },
+    {
+      "id": "gateway",
+      "type": "cloud",
+      "label": "ModelGateway",
+      "sublabel": "protocol + budget",
+      "row": 2,
+      "col": 4
+    },
+    {
+      "id": "cache",
+      "type": "database",
+      "label": "CacheStore",
+      "sublabel": "model / stage cache",
+      "row": 3,
+      "col": 3
+    },
+    {
+      "id": "adapters",
+      "type": "external",
+      "label": "Adapters",
+      "sublabel": "openai_compat · fake",
+      "row": 2,
+      "col": 5,
+      "tag": "vLLM / llama.cpp"
+    }
+  ],
+  "boundaries": [
+    {
+      "kind": "region",
+      "label": "ContractPack Engine（库内组合）",
+      "wraps": ["cli", "engine", "stages", "pkg", "config", "rules", "executor", "prompts", "gateway", "cache"]
+    },
+    {
+      "kind": "security-group",
+      "label": "边界闸：只回答有什么/在哪/多确定",
+      "wraps": ["config", "stages", "executor", "pkg"]
+    }
+  ],
+  "connections": [
+    {
+      "id": "callers-to-cli",
+      "from": "callers",
+      "to": "cli",
+      "label": "invoke",
+      "variant": "emphasis"
+    },
+    {
+      "id": "cli-to-engine",
+      "from": "cli",
+      "to": "engine",
+      "variant": "emphasis"
+    },
+    {
+      "id": "engine-to-stages",
+      "from": "engine",
+      "to": "stages",
+      "variant": "emphasis"
+    },
+    {
+      "id": "stages-to-pkg",
+      "from": "stages",
+      "to": "pkg",
+      "variant": "emphasis"
+    },
+    {
+      "id": "pkg-to-consumers",
+      "from": "pkg",
+      "to": "consumers",
+      "label": "cp/1.0",
+      "variant": "emphasis",
+      "labelDy": 54
+    },
+    {
+      "id": "config-to-engine",
+      "from": "config",
+      "to": "engine",
+      "label": "profile",
+      "variant": "security",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": -52
+    },
+    {
+      "id": "rules-to-stages",
+      "from": "rules",
+      "to": "stages",
+      "label": "rule-first",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": -52
+    },
+    {
+      "id": "stages-to-executor",
+      "from": "stages",
+      "to": "executor",
+      "label": "uncertain",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 56
+    },
+    {
+      "id": "prompts-to-executor",
+      "from": "prompts",
+      "to": "executor",
+      "fromSide": "right",
+      "toSide": "left"
+    },
+    {
+      "id": "executor-to-gateway",
+      "from": "executor",
+      "to": "gateway",
+      "label": "invoke",
+      "labelDy": 54
+    },
+    {
+      "id": "gateway-to-adapters",
+      "from": "gateway",
+      "to": "adapters",
+      "variant": "dashed"
+    },
+    {
+      "id": "executor-to-cache",
+      "from": "executor",
+      "to": "cache",
+      "label": "get/put",
+      "variant": "dashed",
+      "fromSide": "bottom",
+      "toSide": "top",
+      "labelDy": 52
+    }
+  ],
+  "cards": [
+    {
+      "dot": "cyan",
+      "title": "一句话边界",
+      "items": [
+        "只回答合同里有什么、在哪、有多确定",
+        "审阅 / 风险 / 比对全部下游，不进引擎"
+      ]
+    },
+    {
+      "dot": "emerald",
+      "title": "工程原则",
+      "items": [
+        "默认 parse.models=false，与 0.1.0 字节等价",
+        "规则优先；模型只补不确定；硬预算闸"
+      ]
+    },
+    {
+      "dot": "rose",
+      "title": "依赖方向",
+      "items": [
+        "types/hashing ← gateway ← tasks ← stages ← engine",
+        "禁止阶段代码直接调用 gateway.invoke"
+      ]
+    }
+  ]
+}

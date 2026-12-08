@@ -1,0 +1,3 @@
+Task: recover table structure including merged cells.
+Page text: {{text}}
+Return JSON: {"rows": array, "merged": array, "confidence": number}.

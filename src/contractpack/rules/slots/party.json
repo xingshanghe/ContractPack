@@ -1,0 +1,23 @@
+{
+  "name": "party",
+  "patterns": [
+    {
+      "id": "party_label",
+      "out_name": "party",
+      "group_value": 2,
+      "regex": "(甲方|乙方|丙方)(?:（[^）]*）)?[：:]\\s*([\\u4e00-\\u9fffA-Za-z0-9（）()·]{2,80})"
+    },
+    {
+      "id": "party_as",
+      "out_name": "party",
+      "group_value": 2,
+      "regex": "(甲方|乙方|丙方)\\s*(?:为|是)\\s*([\\u4e00-\\u9fffA-Za-z0-9（）()·]{2,80})"
+    },
+    {
+      "id": "uscc",
+      "out_name": "party.uscc",
+      "group_value": 1,
+      "regex": "统一社会信用代码[：:]?\\s*([0-9A-Z]{18})"
+    }
+  ]
+}

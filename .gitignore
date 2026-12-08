@@ -7,8 +7,20 @@ build/
 .venv*/
 .pytest_cache/
 .ruff_cache/
+.contractpack/
+# Legacy root-level outs (pre-workspace layout)
+out/
+out_*/
+# Unified local workspace
+workspace/output/**
+!workspace/output/.gitkeep
+workspace/input/**
+!workspace/input/.gitkeep
+workspace/history.sqlite
+workspace/**/history.sqlite
 .coverage
 htmlcov/
 .DS_Store
 .idea/
 .vscode/
+.codegraph/

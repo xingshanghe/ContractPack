@@ -1,0 +1,3 @@
+Task: triage whether the page needs a vision model.
+Input page stats in {{text}}.
+Return JSON: {"needs_vlm": bool, "confidence": number}.

@@ -1,0 +1,51 @@
+# Local Ollama profile pinned to qwen3:4b (OpenAI-compatible API on :11434).
+# Usage:
+#   contractpack --profile qwen models ping
+#   contractpack --profile qwen run workspace/input/sample.docx --out workspace/output/qwen --units
+#   contractpack --profile qwen observe run workspace/input/foo.docx --out workspace/output/qwen --units
+#   make dashboard OUT=workspace/output/qwen
+#
+# Observation (events.jsonl / Textual TUI) is model-agnostic; this profile only
+# selects which local model the executor calls.
+
+[parse]
+models = true
+
+[cache]
+enabled = true
+backend = "sqlite"
+dir = ".contractpack/cache"
+
+[models]
+timeout_s = 180.0
+
+[models.providers.ollama]
+type = "openai_compat"
+base_url = "http://127.0.0.1:11434/v1"
+timeout_s = 180.0
+
+[models.aliases.small]
+provider = "ollama"
+model = "qwen3:4b"
+model_ver = "qwen3:4b@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+[models.aliases.mid]
+provider = "ollama"
+model = "qwen3:4b"
+model_ver = "qwen3:4b@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+[models.tasks.is_heading]
+model = "small"
+budget_out = 120
+
+[models.tasks.extract_slots]
+model = "mid"
+budget_out = 400

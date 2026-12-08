@@ -1,5 +1,8 @@
 """ContractPack: structure-first, evidence-anchored parsing engine for large contracts."""
 
-__version__ = "0.0.1"
+from contractpack.config import Config, load_config
+from contractpack.engine import Engine, EngineConfig
 
-__all__: list[str] = []
+__version__ = "0.1.0"
+
+__all__ = ["Config", "Engine", "EngineConfig", "__version__", "load_config"]
