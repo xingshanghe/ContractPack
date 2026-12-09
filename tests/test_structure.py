@@ -29,6 +29,22 @@ def test_numbering_scores_cn_article() -> None:
     assert score.score >= 0.5
 
 
+def test_numbering_scores_cn_item_and_en_article() -> None:
+    rules = load_rule_pack()
+    cn = score_heading(
+        Block(id="b1", page=1, type="paragraph", text="第一款 付款比例", order=0),
+        rules.numbering,
+    )
+    assert cn.hit is not None
+    assert cn.hit.pattern_id == "cn_item"
+    en = score_heading(
+        Block(id="b2", page=1, type="paragraph", text="Article 3 Definitions", order=1),
+        rules.numbering,
+    )
+    assert en.hit is not None
+    assert en.hit.pattern_id == "en_article"
+
+
 def test_structure_builds_clauses_from_docx_fixture() -> None:
     eng = Engine.from_config(no_model=True)
     doc = eng.parse(FIXTURES / "sample.docx")

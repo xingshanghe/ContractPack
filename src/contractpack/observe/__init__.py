@@ -1,5 +1,6 @@
 """Lightweight progress observation (stdlib core; Textual UI is optional)."""
 
+from contractpack.observe.client import ObserveClient, ObserveClientError
 from contractpack.observe.events import (
     FanoutSink,
     JsonlSink,
@@ -9,17 +10,58 @@ from contractpack.observe.events import (
     QueueSink,
     make_event,
 )
+from contractpack.observe.facade import (
+    clause,
+    content,
+    events,
+    export_llm,
+    fields,
+    history_list,
+    model_io,
+    models,
+    package_summary,
+    profiles_list,
+    run_summary,
+    runs_list,
+    search,
+    settings_show,
+    settings_update,
+    spans,
+    unit,
+)
+from contractpack.observe.profiles import discover_profiles, profile_catalog
 from contractpack.observe.spans import build_spans, load_events, spans_from_events_path
 
 __all__ = [
     "FanoutSink",
     "JsonlSink",
     "NullSink",
+    "ObserveClient",
+    "ObserveClientError",
     "ProgressEvent",
     "ProgressSink",
     "QueueSink",
     "build_spans",
+    "clause",
+    "content",
+    "discover_profiles",
+    "events",
+    "export_llm",
+    "fields",
+    "history_list",
     "load_events",
     "make_event",
+    "model_io",
+    "models",
+    "package_summary",
+    "profile_catalog",
+    "profiles_list",
+    "run_summary",
+    "runs_list",
+    "search",
+    "settings_show",
+    "settings_update",
+    "spans",
     "spans_from_events_path",
+    "unit",
 ]

@@ -132,14 +132,14 @@ def test_observe_http_api(tmp_path: Path) -> None:
         page = conn.getresponse()
         html = page.read().decode()
         assert page.status == 200
-        assert "CONTRACTPACK" in html
-        assert "DASHBOARD" in html
+        assert "ContractPack" in html
+        assert "Dashboard" in html or "dashboard" in html.lower()
 
         conn.request("GET", "/dashboard.html")
         dash = conn.getresponse()
         dash_html = dash.read().decode()
         assert dash.status == 200
-        assert "CONTRACTPACK · DASHBOARD" in dash_html
+        assert "ContractPack Dashboard" in dash_html
         conn.close()
     finally:
         server.shutdown()

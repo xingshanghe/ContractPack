@@ -1,10 +1,10 @@
-"""Built-in defaults equivalent to 0.1.0 behavior (parse.models=false)."""
+"""Built-in defaults (parse.models=auto: rules-first, escalate when needed)."""
 
 from __future__ import annotations
 
 from typing import Any
 
-CONFIG_SCHEMA_VER = "cfg/1.0"
+CONFIG_SCHEMA_VER = "cfg/1.1"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "engine": {
@@ -23,11 +23,13 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "parse": {
         "stages": ["S0", "S1", "S2", "S3", "S4", "S5", "S6"],
-        "models": False,
+        "models": "auto",
         "doc_role": "contract",
         "heading_threshold": 0.60,
         "heading_ambiguous_low": 0.35,
         "orphan_confidence": 0.60,
+        "orphan_salvage": True,
+        "orphan_salvage_min_chars": 20,
         "slot_min_confidence": 0.60,
         "slot_fuzzy": 0.95,
         "max_clause_chars": 8000,

@@ -163,32 +163,59 @@ class RunHistoryStore:
         slots: int | None = None,
         units: int | None = None,
         model_runs: int | None = None,
+        models_enabled: bool | None = None,
         extra: dict[str, Any] | None = None,
     ) -> None:
         with self._lock, self._connect() as conn:
-            conn.execute(
-                """
-                UPDATE run_history SET
-                  finished_at=?, status=?, package_id=?, run_id=?, error=?,
-                  pages=?, clauses=?, slots=?, units=?, model_runs=?,
-                  extra_json=?
-                WHERE id=?
-                """,
-                (
-                    _now_iso(),
-                    status,
-                    package_id,
-                    run_id,
-                    error,
-                    pages,
-                    clauses,
-                    slots,
-                    units,
-                    model_runs,
-                    json.dumps(extra, ensure_ascii=False) if extra else None,
-                    history_id,
-                ),
-            )
+            if models_enabled is None:
+                conn.execute(
+                    """
+                    UPDATE run_history SET
+                      finished_at=?, status=?, package_id=?, run_id=?, error=?,
+                      pages=?, clauses=?, slots=?, units=?, model_runs=?,
+                      extra_json=?
+                    WHERE id=?
+                    """,
+                    (
+                        _now_iso(),
+                        status,
+                        package_id,
+                        run_id,
+                        error,
+                        pages,
+                        clauses,
+                        slots,
+                        units,
+                        model_runs,
+                        json.dumps(extra, ensure_ascii=False) if extra else None,
+                        history_id,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    UPDATE run_history SET
+                      finished_at=?, status=?, package_id=?, run_id=?, error=?,
+                      pages=?, clauses=?, slots=?, units=?, model_runs=?,
+                      models_enabled=?, extra_json=?
+                    WHERE id=?
+                    """,
+                    (
+                        _now_iso(),
+                        status,
+                        package_id,
+                        run_id,
+                        error,
+                        pages,
+                        clauses,
+                        slots,
+                        units,
+                        model_runs,
+                        1 if models_enabled else 0,
+                        json.dumps(extra, ensure_ascii=False) if extra else None,
+                        history_id,
+                    ),
+                )
 
     def list(self, *, limit: int = 50, offset: int = 0) -> list[HistoryRecord]:
         limit = max(1, min(500, limit))

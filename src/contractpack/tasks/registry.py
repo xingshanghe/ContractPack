@@ -165,6 +165,7 @@ def get_default_registry() -> TaskRegistry:
             "budget_out": 120,
             "batch_max": 1,
             "model_chain": ("mid",),
+            "evidence": ("level",),
         },
         "extract_slots": {
             "budget_in": 1800,

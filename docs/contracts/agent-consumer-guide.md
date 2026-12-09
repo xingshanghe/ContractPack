@@ -2,7 +2,8 @@
 
 > 给审阅、比对、问答、编排等**下游智能体**看的契约说明。  
 > 引擎侧设计原文：`docs/合同解析引擎-精简设计-v3.0.md`、`docs/边界锁定与设计核对-v1.0.md`。  
-> Schema：`schemas/package.schema.json`（`package_version = cp/1.0`）。
+> Schema：`schemas/package.schema.json`（`package_version = cp/1.0`）。  
+> 把 ContractPack **注册成工具**（OpenAI / MCP）：见 [`llm-tools.md`](./llm-tools.md)；操作总览：[`../使用说明.md`](../使用说明.md)。
 
 ---
 
@@ -187,6 +188,23 @@ index = build_field_index(pkg)            # fields["contract.title"] → […]
 ```
 
 Observe UI（无前端字段面板，仅 API）：`GET /api/fields`、`GET /api/fields?field=合同名称&q=认证`。
+
+Observe 全表面（Dashboard / HTTP / CLI / Python）对照见 [`observe-surface.md`](./observe-surface.md)。常用离线命令：
+
+```bash
+contractpack observe search OUT_DIR -q 认证
+contractpack observe content OUT_DIR --kind slots
+contractpack observe export-llm OUT_DIR -o context.md
+contractpack fields OUT_DIR --field 合同名称
+```
+
+```python
+from contractpack.observe import search, export_llm, content
+
+hits = search(out_dir, "认证")
+ctx = export_llm(out_dir)
+slots = content(out_dir, "slots", limit=50)
+```
 
 ### 3.2 按智能体类型取字段
 

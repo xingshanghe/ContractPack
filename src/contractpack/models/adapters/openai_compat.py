@@ -18,15 +18,17 @@ from contractpack.models.json_extract import extract_json
 class OpenAICompatAdapter:
     base_url: str
     api_key_env: str | None = None
+    api_key: str | None = None
     timeout_s: float = 60.0
     default_caps: Capabilities | None = None
 
     def _headers(self) -> dict[str, str]:
         headers = {"Content-Type": "application/json"}
-        if self.api_key_env:
+        key = (self.api_key or "").strip()
+        if not key and self.api_key_env:
             key = os.environ.get(self.api_key_env, "")
-            if key:
-                headers["Authorization"] = f"Bearer {key}"
+        if key:
+            headers["Authorization"] = f"Bearer {key}"
         return headers
 
     def invoke(self, req: ModelRequest) -> ModelResult:

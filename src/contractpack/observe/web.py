@@ -2,80 +2,71 @@
 
 from __future__ import annotations
 
+import copy
 import json
+import os
+import platform
 import re
+import subprocess
 import threading
 import uuid
 import webbrowser
 from dataclasses import dataclass, field
+from functools import partial
 from email import message_from_bytes
 from email.policy import default as email_policy
-from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import parse_qs, urlparse
 
-from contractpack.observe.content import (
-    export_llm_context,
-    get_clause,
-    get_unit,
-    list_content,
-    load_model_io,
-    load_model_runs,
-    load_package,
-    search_package,
-)
+from contractpack.observe import facade as obs_facade
 from contractpack.observe.history import RunHistoryStore, default_history_path
-from contractpack.observe.spans import load_events, spans_from_events_path
+from contractpack.observe.profiles import (
+    discover_profiles,
+    mask_api_key,
+    profile_catalog,
+    provider_urls_from_groups,
+    providers_view,
+)
+from contractpack.observe.run_layout import make_run_out_rel, safe_stem
+from contractpack.observe.runs import (
+    discover_runs,
+    resolve_run_rel,
+    resolve_under,
+)
+from contractpack.observe.settings_file import (
+    build_profile_options,
+    load_ui_settings,
+    save_ui_settings,
+    update_ui_settings,
+)
+from contractpack.observe.settings_store import default_settings_db_path
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 
-_SAFE_STEM_RE = re.compile(r"[^A-Za-z0-9._-]+")
 _ALLOWED_SUFFIXES = {".docx", ".pdf", ".doc", ".txt", ".md", ".html", ".htm", ".rtf", ".ofd", ".png", ".jpg", ".jpeg"}
+# OS-open is a local convenience; exclude scriptable/executable document types.
+_OPEN_SUFFIXES = {".docx", ".pdf", ".txt", ".md", ".rtf", ".ofd", ".png", ".jpg", ".jpeg"}
 MAX_PACK_BODY_BYTES = 100 * 1024 * 1024
 
 
-def resolve_under(root: Path, rel: str) -> Path | None:
-    """Resolve ``rel`` under ``root``; return None on escape or empty invalid path."""
-    cleaned = (rel or "").strip().lstrip("/\\")
-    if not cleaned:
-        return root.resolve()
-    base = root.resolve()
-    target = (base / cleaned).resolve()
-    try:
-        target.relative_to(base)
-    except ValueError:
-        return None
-    return target
-
-
-def discover_profiles() -> list[str]:
-    """Return sorted profile names from contractpack.<name>.toml near cwd / repo root."""
-    roots = [
-        Path.cwd(),
-        Path(__file__).resolve().parents[2],
-    ]
-    names: set[str] = set()
-    for root in roots:
-        for path in root.glob("contractpack.*.toml"):
-            # contractpack.qwen.toml → qwen
-            stem = path.name
-            if not stem.startswith("contractpack.") or not stem.endswith(".toml"):
-                continue
-            mid = stem[len("contractpack.") : -len(".toml")]
-            if mid:
-                names.add(mid)
-    return sorted(names)
-
-
-def safe_stem(filename: str) -> str:
-    stem = Path(filename).stem.strip() or "upload"
-    cleaned = _SAFE_STEM_RE.sub("_", stem).strip("._") or "upload"
-    return cleaned[:120]
+def open_with_local_app(path: Path) -> None:
+    """Open a local file with the OS default application."""
+    target = Path(path)
+    if not target.is_file():
+        raise FileNotFoundError(str(target))
+    system = platform.system()
+    if system == "Darwin":
+        subprocess.Popen(["open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    elif system == "Windows":
+        os.startfile(str(target))  # type: ignore[attr-defined]
+    else:
+        subprocess.Popen(["xdg-open", str(target)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
 def unique_run_dir(runs_root: Path, stem: str) -> Path:
+    """Legacy helper kept for callers/tests that still allocate flat ``runs/<stem>`` dirs."""
     candidate = runs_root / stem
     if not candidate.exists():
         return candidate
@@ -97,8 +88,90 @@ class PackJob:
     error: str | None = None
     profile: str | None = None
     models_enabled: bool = False
+    provider_urls: dict[str, str] = field(default_factory=dict)
+    provider_groups: list[dict[str, Any]] = field(default_factory=list)
     package_id: str | None = None
     history_id: str | None = None
+
+
+def _public_provider_groups(groups: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """API-safe group view (no plaintext keys)."""
+    out: list[dict[str, Any]] = []
+    for g in groups:
+        key = str(g.get("api_key") or "")
+        out.append(
+            {
+                "id": g.get("id"),
+                "use_api_key": bool(g.get("use_api_key")),
+                "override_base_url": bool(g.get("override_base_url")),
+                "base_url": str(g.get("base_url") or ""),
+                "has_api_key": bool(key),
+                "api_key_masked": mask_api_key(key),
+                "models": list(g.get("models") or []),
+            }
+        )
+    return out
+
+
+def build_job_config_sets(
+    groups: list[dict[str, Any]],
+    *,
+    catalog: dict[str, Any] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """Build ``--set`` overrides and in-memory API keys from provider groups.
+
+    Returns ``(sets, provider_api_keys)``. Keys are passed to ``run_to_dir`` via
+    ``provider_api_keys`` (never written into process ``os.environ``).
+    Enabled models map onto profile aliases for the provider **by list index**.
+    """
+    sets: list[str] = ["parse.models=auto"]
+    api_keys: dict[str, str] = {}
+    cat = catalog or profile_catalog(None)
+    selected = cat.get("selected") or {}
+    alias_rows = list(selected.get("models") or [])
+    # Fall back to all profiles if selected has no models.
+    if not alias_rows:
+        for prof in cat.get("profiles") or []:
+            alias_rows.extend(prof.get("models") or [])
+
+    for group in groups:
+        prov_id = str(group.get("id") or "").strip()
+        if not prov_id or not re.fullmatch(r"[A-Za-z0-9_.-]+", prov_id):
+            continue
+        if group.get("override_base_url"):
+            url = str(group.get("base_url") or "").strip()
+            if url:
+                sets.append(f"models.providers.{prov_id}.base_url={url}")
+        if group.get("use_api_key"):
+            key = str(group.get("api_key") or "").strip()
+            if key:
+                api_keys[prov_id] = key
+        enabled = [
+            str(m.get("name") or "").strip()
+            for m in (group.get("models") or [])
+            if isinstance(m, dict) and m.get("enabled", True) and str(m.get("name") or "").strip()
+        ]
+        if not enabled:
+            continue
+        aliases = [
+            str(row.get("alias") or "").strip()
+            for row in alias_rows
+            if str(row.get("provider") or "") == prov_id and str(row.get("alias") or "").strip()
+        ]
+        # Dedupe preserving order.
+        seen: set[str] = set()
+        ordered_aliases: list[str] = []
+        for a in aliases:
+            if a in seen:
+                continue
+            seen.add(a)
+            ordered_aliases.append(a)
+        for idx, alias in enumerate(ordered_aliases):
+            model_name = enabled[min(idx, len(enabled) - 1)]
+            sets.append(f"models.aliases.{alias}.model={model_name}")
+            # Bump model_ver so cache identity follows the UI override.
+            sets.append(f"models.aliases.{alias}.model_ver={model_name}@ui")
+    return sets, api_keys
 
 
 @dataclass
@@ -108,6 +181,8 @@ class ObserveSession:
     out_dir: Path
     profile: str | None = None
     models_enabled: bool = False
+    provider_urls: dict[str, str] = field(default_factory=dict)
+    provider_groups: list[dict[str, Any]] = field(default_factory=list)
     active_rel: str = ""
     jobs: list[PackJob] = field(default_factory=list)
     lock: threading.RLock = field(default_factory=threading.RLock)
@@ -120,6 +195,31 @@ class ObserveSession:
         self.out_dir = Path(self.out_dir)
         if self.history is None:
             self.history = RunHistoryStore(default_history_path(self.out_dir))
+        self._load_persisted_settings()
+
+    def settings_path(self) -> Path:
+        from contractpack.observe.settings_file import settings_path as _settings_path
+
+        return _settings_path(self.out_dir)
+
+    def _load_persisted_settings(self) -> None:
+        data = load_ui_settings(self.out_dir)
+        prof = str(data.get("profile") or "").strip()
+        self.profile = prof or None
+        self.models_enabled = bool(data.get("models_enabled"))
+        self.provider_groups = [dict(g) for g in (data.get("provider_groups") or [])]
+        self.provider_urls = dict(data.get("provider_urls") or {}) or provider_urls_from_groups(
+            self.provider_groups
+        )
+
+    def _persist_settings(self) -> None:
+        save_ui_settings(
+            self.out_dir,
+            profile=self.profile,
+            models_enabled=self.models_enabled,
+            provider_urls=self.provider_urls,
+            provider_groups=self.provider_groups,
+        )
 
     def effective_out(self) -> Path:
         target = resolve_under(self.out_dir, self.active_rel)
@@ -134,11 +234,23 @@ class ObserveSession:
             jobs = [self._job_dict(j) for j in self.jobs]
             queued = sum(1 for j in self.jobs if j.status == "queued")
             running = sum(1 for j in self.jobs if j.status == "running")
+            catalog = profile_catalog(self.profile)
+            providers = providers_view(
+                catalog,
+                provider_urls=self.provider_urls,
+                provider_groups=self.provider_groups,
+            )
+            selected = catalog.get("selected")
             return {
                 "ok": True,
-                "profiles": [""] + discover_profiles(),
+                "profiles": discover_profiles() + [""],
+                "profile_options": build_profile_options(catalog),
                 "profile": self.profile or "",
                 "models_enabled": self.models_enabled,
+                "models": (selected or {}).get("models") or [],
+                "providers": providers,
+                "provider_urls": dict(self.provider_urls),
+                "provider_groups": _public_provider_groups(self.provider_groups),
                 "active_run": self.active_rel,
                 "out": str(self.out_dir.resolve()),
                 "jobs": jobs,
@@ -149,9 +261,18 @@ class ObserveSession:
                     "done": sum(1 for j in self.jobs if j.status == "done"),
                     "error": sum(1 for j in self.jobs if j.status == "error"),
                 },
+                "settings_db": str(default_settings_db_path(self.out_dir)),
                 "history_db": str(self.history.path) if self.history else None,
                 "history_count": self.history.count() if self.history else 0,
             }
+
+    def _providers_view(self, catalog: dict[str, Any]) -> list[dict[str, Any]]:
+        """Merge profile providers with session group overrides (Ollama-first)."""
+        return providers_view(
+            catalog,
+            provider_urls=self.provider_urls,
+            provider_groups=self.provider_groups,
+        )
 
     @staticmethod
     def _job_dict(job: PackJob) -> dict[str, Any]:
@@ -164,77 +285,78 @@ class ObserveSession:
             "error": job.error,
             "profile": job.profile or "",
             "models_enabled": job.models_enabled,
+            "provider_urls": dict(job.provider_urls or {}),
+            "provider_groups": _public_provider_groups(job.provider_groups or []),
             "package_id": job.package_id,
             "history_id": job.history_id,
         }
 
-    def update_settings(self, *, profile: Any = None, models_enabled: Any = None) -> dict[str, Any]:
+    def update_settings(
+        self,
+        *,
+        profile: Any = None,
+        models_enabled: Any = None,
+        provider_urls: Any = None,
+        provider_groups: Any = None,
+    ) -> dict[str, Any]:
         with self.lock:
-            if profile is not None:
-                prof = str(profile).strip()
-                if prof == "":
-                    self.profile = None
-                else:
-                    known = discover_profiles()
-                    if prof not in known:
-                        return {"ok": False, "error": f"unknown profile: {prof}"}
-                    self.profile = prof
-            if models_enabled is not None:
-                self.models_enabled = bool(models_enabled)
+            result = update_ui_settings(
+                self.out_dir,
+                profile=profile,
+                models_enabled=models_enabled,
+                provider_urls=provider_urls,
+                provider_groups=provider_groups,
+            )
+            if not result.get("ok", True):
+                return result
+            self._load_persisted_settings()
             return self.settings_payload()
 
     def list_runs(self) -> dict[str, Any]:
-        runs: list[dict[str, Any]] = []
-        root_pkg = self.out_dir / "contract-package.json"
-        if root_pkg.is_file():
-            runs.append(self._run_entry("", self.out_dir))
-        runs_root = self.out_dir / "runs"
-        if runs_root.is_dir():
-            for child in sorted(runs_root.iterdir()):
-                if child.is_dir() and (child / "contract-package.json").is_file():
-                    runs.append(self._run_entry(f"runs/{child.name}", child))
-                elif child.is_dir():
-                    # Include in-progress / failed dirs that at least exist.
-                    runs.append(
-                        {
-                            "rel": f"runs/{child.name}",
-                            "label": child.name,
-                            "package_exist": False,
-                            "source": None,
-                            "package_id": None,
-                        }
-                    )
         with self.lock:
             active = self.active_rel
-        return {"ok": True, "active_run": active, "runs": runs}
+            hist = self.history
+        return discover_runs(
+            self.out_dir,
+            active_rel=active,
+            history=hist,
+            load_history=False,
+        )
 
-    def _run_entry(self, rel: str, path: Path) -> dict[str, Any]:
-        entry: dict[str, Any] = {
-            "rel": rel,
-            "label": path.name if rel else "(root)",
-            "package_exist": True,
-            "source": None,
-            "package_id": None,
-        }
-        try:
-            pkg = json.loads((path / "contract-package.json").read_text(encoding="utf-8"))
-            entry["package_id"] = pkg.get("package_id")
-            entry["source"] = (pkg.get("document") or {}).get("source")
-        except (OSError, json.JSONDecodeError):
-            entry["package_exist"] = False
-        return entry
+    def _resolve_run_rel(self, rel: str) -> str | None:
+        """Map a history/UI rel onto an existing directory under ``out_dir``."""
+        return resolve_run_rel(self.out_dir, rel)
 
     def set_active_run(self, rel: str | None) -> dict[str, Any]:
         raw = (rel or "").strip().lstrip("/\\")
         if raw in {"", ".", "(root)"}:
-            raw = ""
-        if raw:
-            target = resolve_under(self.out_dir, raw)
-            if target is None or not target.is_dir():
+            resolved = ""
+        else:
+            resolved_opt = self._resolve_run_rel(raw)
+            if resolved_opt is None:
                 return {"ok": False, "error": f"run not found: {raw}"}
+            resolved = resolved_opt
         with self.lock:
-            self.active_rel = raw
-        return {"ok": True, "active_run": raw, **self.list_runs()}
+            self.active_rel = resolved
+        return {"ok": True, "active_run": resolved, **self.list_runs()}
+
+    def open_upload(self, filename: str, data: bytes) -> dict[str, Any]:
+        """Stage one browser-selected file under out_dir and open with the OS app."""
+        name = Path(filename).name or "upload.bin"
+        suffix = Path(name).suffix.lower()
+        if not suffix or suffix not in _OPEN_SUFFIXES:
+            return {"ok": False, "error": f"unsupported open type: {suffix or '(none)'}"}
+        if len(data) > MAX_PACK_BODY_BYTES:
+            return {"ok": False, "error": f"file too large (max {MAX_PACK_BODY_BYTES} bytes)"}
+        open_root = self.out_dir / "_open"
+        open_root.mkdir(parents=True, exist_ok=True)
+        target = open_root / f"{uuid.uuid4().hex[:10]}_{safe_stem(name)}{suffix}"
+        try:
+            target.write_bytes(data)
+            open_with_local_app(target)
+        except OSError as exc:
+            return {"ok": False, "error": str(exc)}
+        return {"ok": True, "path": str(target), "filename": name}
 
     def enqueue_uploads(self, files: list[tuple[str, bytes]]) -> dict[str, Any]:
         if not files:
@@ -252,34 +374,43 @@ class ObserveSession:
 
         uploads = self.out_dir / "_uploads"
         uploads.mkdir(parents=True, exist_ok=True)
-        runs_root = self.out_dir / "runs"
-        runs_root.mkdir(parents=True, exist_ok=True)
 
         # Disk I/O outside the session lock; reserve run dirs under lock only.
-        staged: list[tuple[str, Path, str]] = []
-        with self.lock:
-            for name, _data in prepared:
-                stem = safe_stem(name)
-                run_dir = unique_run_dir(runs_root, stem)
-                run_dir.mkdir(parents=True, exist_ok=False)
-                out_rel = f"runs/{run_dir.name}"
-                upload_path = uploads / f"{uuid.uuid4().hex}_{name}"
-                staged.append((name, upload_path, out_rel))
+        # Layout: <out>/<YYYY-MM-DD>/<filename>/<task_id>/
+        staged: list[tuple[str, Path, str, str]] = []
+        try:
+            with self.lock:
+                for name, _data in prepared:
+                    job_id = uuid.uuid4().hex[:12]
+                    out_rel = make_run_out_rel(name, job_id)
+                    run_dir = self.out_dir / out_rel
+                    run_dir.mkdir(parents=True, exist_ok=False)
+                    upload_path = uploads / f"{uuid.uuid4().hex}_{name}"
+                    staged.append((name, upload_path, out_rel, job_id))
+        except OSError as exc:
+            return {"ok": False, "error": f"failed to stage run dir: {exc}"}
 
-        for (name, data), (_n, upload_path, _out_rel) in zip(prepared, staged, strict=True):
-            upload_path.write_bytes(data)
+        try:
+            for (name, data), (_n, upload_path, _out_rel, _job_id) in zip(prepared, staged, strict=True):
+                upload_path.write_bytes(data)
+        except OSError as exc:
+            return {"ok": False, "error": f"failed to write upload: {exc}"}
 
         created: list[PackJob] = []
         with self.lock:
-            for name, upload_path, out_rel in staged:
+            snap_urls = dict(self.provider_urls)
+            snap_groups = copy.deepcopy(list(self.provider_groups))
+            for name, upload_path, out_rel, job_id in staged:
                 job = PackJob(
-                    id=uuid.uuid4().hex[:12],
+                    id=job_id,
                     filename=name,
                     source_path=str(upload_path),
                     out_rel=out_rel,
                     status="queued",
                     profile=self.profile,
                     models_enabled=self.models_enabled,
+                    provider_urls=snap_urls,
+                    provider_groups=snap_groups,
                 )
                 self.jobs.append(job)
                 created.append(job)
@@ -327,7 +458,34 @@ class ObserveSession:
         out_path = self.out_dir / job.out_rel
         out_path.mkdir(parents=True, exist_ok=True)
         # Snapshot was taken at enqueue time — do not re-read session settings here.
-        sets = ["parse.models=true"] if job.models_enabled else None
+        sets: list[str] | None = None
+        provider_api_keys: dict[str, str] | None = None
+        if job.models_enabled:
+            groups = [dict(g) for g in (job.provider_groups or [])]
+            # Legacy / session provider_urls still force base_url overrides.
+            for name, url in (job.provider_urls or {}).items():
+                url_text = str(url or "").strip()
+                if not url_text:
+                    continue
+                found = next((g for g in groups if str(g.get("id")) == str(name)), None)
+                if found is not None:
+                    found["base_url"] = url_text
+                    found["override_base_url"] = True
+                else:
+                    groups.append(
+                        {
+                            "id": name,
+                            "base_url": url_text,
+                            "override_base_url": True,
+                            "use_api_key": False,
+                            "api_key": "",
+                            "models": [],
+                        }
+                    )
+            sets, provider_api_keys = build_job_config_sets(
+                groups,
+                catalog=profile_catalog(job.profile),
+            )
         no_model = not job.models_enabled
         history = self.history
         history_id = None
@@ -353,7 +511,14 @@ class ObserveSession:
             # Avoid double-write when using real run_to_dir.
             if runner is run_to_dir:
                 kwargs["record_history"] = False
-            pkg = runner(job.source_path, out_path, **kwargs)
+            if provider_api_keys:
+                kwargs["provider_api_keys"] = provider_api_keys
+            try:
+                pkg = runner(job.source_path, out_path, **kwargs)
+            except TypeError:
+                # Test doubles that reject unexpected kwargs.
+                kwargs.pop("provider_api_keys", None)
+                pkg = runner(job.source_path, out_path, **kwargs)
             package_id = None
             run_id = None
             pages = clauses = slots = units = model_runs = None
@@ -442,76 +607,43 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             except ValueError:
                 self._send_json({"ok": False, "error": "invalid limit/offset"}, status=400)
                 return
-            hist = self.session.history
-            if hist is None:
-                self._send_json({"ok": True, "items": [], "count": 0, "total": 0})
-                return
-            items = [r.to_dict() for r in hist.list(limit=limit, offset=offset)]
-            self._send_json(
-                {
-                    "ok": True,
-                    "items": items,
-                    "count": len(items),
-                    "total": hist.count(),
-                    "db": str(hist.path),
-                }
-            )
+            self._send_json(obs_facade.history_list(self.session.out_dir, limit=limit, offset=offset))
             return
         if path == "/api/run":
-            self._send_json(self._run_summary())
+            self._send_json(
+                obs_facade.run_summary(
+                    self.out_dir,
+                    root_out=self.session.out_dir,
+                    active_run=self.session.active_rel,
+                )
+            )
             return
         if path == "/api/events":
-            events = load_events(self.out_dir / "trace" / "events.jsonl")
-            self._send_json({"events": events, "count": len(events)})
+            self._send_json(obs_facade.events(self.out_dir))
             return
         if path == "/api/spans":
-            payload = spans_from_events_path(self.out_dir / "trace" / "events.jsonl")
-            payload["out"] = str(self.out_dir)
-            payload["active_run"] = self.session.active_rel
-            self._send_json(payload)
+            self._send_json(obs_facade.spans(self.out_dir, active_run=self.session.active_rel))
             return
         if path == "/api/package":
-            self._send_json(self._package_summary())
+            self._send_json(obs_facade.package_summary(self.out_dir, active_run=self.session.active_rel))
             return
         if path == "/api/search":
             q = (qs.get("q") or [""])[0]
-            pkg = load_package(self.out_dir)
-            if not pkg:
-                self._send_json({"ok": False, "error": "no package", "hits": []})
-                return
-            hits = search_package(pkg, q)
-            self._send_json({"ok": True, "q": q, "hits": hits, "count": len(hits)})
+            self._send_json(obs_facade.search(self.out_dir, q))
             return
         if path == "/api/fields":
-            from contractpack.fields import build_field_index, query_fields
-
-            pkg = load_package(self.out_dir)
-            if not pkg:
-                self._send_json({"ok": False, "error": "no package", "hits": []})
-                return
             field = (qs.get("field") or [None])[0]
             q = (qs.get("q") or [None])[0]
-            if field or q:
-                try:
-                    limit = min(500, int((qs.get("limit") or ["100"])[0]))
-                except ValueError:
-                    self._send_json({"ok": False, "error": "invalid limit"}, status=400)
-                    return
-                hits = query_fields(pkg, field=field, q=q, limit=limit)
-                self._send_json(
-                    {
-                        "ok": True,
-                        "field": field,
-                        "q": q,
-                        "hits": hits,
-                        "count": len(hits),
-                    }
-                )
+            try:
+                limit = min(500, int((qs.get("limit") or ["100"])[0]))
+            except ValueError:
+                self._send_json({"ok": False, "error": "invalid limit"}, status=400)
                 return
-            self._send_json(build_field_index(pkg))
+            self._send_json(obs_facade.fields(self.out_dir, field=field, q=q, limit=limit))
             return
         if path == "/api/content":
             kind = (qs.get("kind") or ["clauses"])[0]
+            as_view = (qs.get("as") or [""])[0].strip().lower()
             try:
                 offset = int((qs.get("offset") or ["0"])[0])
                 limit = min(200, int((qs.get("limit") or ["40"])[0]))
@@ -519,86 +651,42 @@ class ObserveHandler(SimpleHTTPRequestHandler):
                 self._send_json({"ok": False, "error": "invalid offset/limit"}, status=400)
                 return
             q = (qs.get("q") or [None])[0]
-            pkg = load_package(self.out_dir)
-            if not pkg:
-                self._send_json({"ok": False, "error": "no package"})
-                return
-            self._send_json(list_content(pkg, kind, offset=offset, limit=limit, q=q))
+            self._send_json(
+                obs_facade.content(
+                    self.out_dir,
+                    kind,
+                    offset=offset,
+                    limit=limit,
+                    q=q,
+                    as_view=as_view,
+                )
+            )
             return
         if path == "/api/clause":
             key = (qs.get("key") or [""])[0]
-            pkg = load_package(self.out_dir)
-            clause = get_clause(pkg, key) if pkg else None
-            if not clause:
-                self._send_json({"ok": False, "error": "clause not found"})
-                return
-            self._send_json({"ok": True, "clause": clause})
+            self._send_json(obs_facade.clause(self.out_dir, key))
             return
         if path == "/api/unit":
             uid = (qs.get("id") or [""])[0]
-            pkg = load_package(self.out_dir)
-            unit = get_unit(pkg, uid) if pkg else None
-            if not unit:
-                self._send_json({"ok": False, "error": "unit not found"})
-                return
-            self._send_json({"ok": True, "unit": unit})
+            self._send_json(obs_facade.unit(self.out_dir, uid))
             return
         if path == "/api/models":
-            runs = load_model_runs(self.out_dir)
-            annotated = []
-            for r in runs:
-                row = dict(r)
-                pp = r.get("prompt_path")
-                rp = r.get("response_path")
-                has = False
-                if pp and (self.out_dir / pp).is_file():
-                    has = True
-                if rp and (self.out_dir / rp).is_file():
-                    has = True
-                if not has and r.get("prompt_hash"):
-                    legacy = (
-                        self.out_dir
-                        / "trace"
-                        / "prompts"
-                        / f"{str(r['prompt_hash']).replace(':', '_')}.txt"
-                    )
-                    has = legacy.is_file()
-                row["has_io"] = has
-                annotated.append(row)
-            self._send_json({"ok": True, "runs": annotated, "count": len(annotated)})
+            self._send_json(obs_facade.models(self.out_dir))
             return
         if path == "/api/model-io":
             unit_id = (qs.get("unit_id") or [""])[0]
             task = (qs.get("task") or [""])[0]
             attempt = (qs.get("attempt") or [""])[0]
-            runs = load_model_runs(self.out_dir)
-            match = None
-            for r in runs:
-                if unit_id and r.get("unit_id") != unit_id:
-                    continue
-                if task and r.get("task") != task:
-                    continue
-                if attempt and str(r.get("attempt")) != str(attempt):
-                    continue
-                match = r
-                break
-            if match is None and runs and unit_id:
-                match = next((r for r in runs if r.get("unit_id") == unit_id), None)
-            if match is None:
-                self._send_json({"ok": False, "error": "model run not found", "has_io": False})
-                return
-            self._send_json(load_model_io(self.out_dir, match))
+            self._send_json(
+                obs_facade.model_io(self.out_dir, unit_id=unit_id, task=task, attempt=attempt)
+            )
             return
         if path == "/api/export/llm":
-            pkg = load_package(self.out_dir)
-            if not pkg:
-                self._send_json({"ok": False, "error": "no package"})
-                return
             keys = [k for k in ((qs.get("keys") or [""])[0]).split(",") if k]
             units = [u for u in ((qs.get("units") or [""])[0]).split(",") if u]
             self._send_json(
-                export_llm_context(
-                    pkg,
+                obs_facade.export_llm(
+                    self.out_dir,
                     keys=keys or None,
                     unit_ids=units or None,
                 )
@@ -623,6 +711,8 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             result = self.session.update_settings(
                 profile=body["profile"] if "profile" in body else None,
                 models_enabled=body["models_enabled"] if "models_enabled" in body else None,
+                provider_urls=body["provider_urls"] if "provider_urls" in body else None,
+                provider_groups=body["provider_groups"] if "provider_groups" in body else None,
             )
             status = 200 if result.get("ok", True) else 400
             self._send_json(result, status=status)
@@ -637,6 +727,15 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             if body is None:
                 return
             result = self.session.set_active_run(body.get("rel"))
+            status = 200 if result.get("ok") else 400
+            self._send_json(result, status=status)
+            return
+        if path == "/api/open-file":
+            files = self._read_multipart_files()
+            if files is None:
+                return
+            filename, data = files[0]
+            result = self.session.open_upload(filename, data)
             status = 200 if result.get("ok") else 400
             self._send_json(result, status=status)
             return
@@ -711,68 +810,6 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             self._send_json({"ok": False, "error": "no files in multipart body"}, status=400)
             return None
         return files
-
-    def _run_summary(self) -> dict[str, Any]:
-        out = self.out_dir
-        events_path = out / "trace" / "events.jsonl"
-        manifest_path = out / "run-manifest.json"
-        summary: dict[str, Any] = {
-            "out": str(out.resolve()),
-            "root_out": str(self.session.out_dir.resolve()),
-            "active_run": self.session.active_rel,
-            "events_path": str(events_path),
-            "events_exist": events_path.is_file(),
-            "package_exist": (out / "contract-package.json").is_file(),
-        }
-        if manifest_path.is_file():
-            try:
-                summary["manifest"] = json.loads(manifest_path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                summary["manifest"] = None
-        spans = spans_from_events_path(events_path)
-        summary["run_id"] = spans.get("run_id")
-        summary["duration_ms"] = spans.get("duration_ms")
-        summary["span_count"] = len(spans.get("spans") or [])
-        summary["event_count"] = spans.get("event_count")
-        summary["io_dir"] = {
-            "prompts": (out / "trace" / "prompts").is_dir(),
-            "responses": (out / "trace" / "responses").is_dir(),
-        }
-        return summary
-
-    def _package_summary(self) -> dict[str, Any]:
-        path = self.out_dir / "contract-package.json"
-        if not path.is_file():
-            return {"ok": False, "error": "contract-package.json not found", "active_run": self.session.active_rel}
-        try:
-            pkg = json.loads(path.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as exc:
-            return {"ok": False, "error": str(exc)}
-        ledger = pkg.get("ledger") or {}
-        doc = pkg.get("document") or {}
-        quality = doc.get("quality") or {}
-        return {
-            "ok": True,
-            "active_run": self.session.active_rel,
-            "package_id": pkg.get("package_id"),
-            "package_hash": pkg.get("package_hash"),
-            "run_id": (pkg.get("run") or {}).get("run_id"),
-            "source": doc.get("source"),
-            "format": doc.get("format"),
-            "pages": doc.get("pages"),
-            "tier": quality.get("tier"),
-            "blocks": len(pkg.get("blocks") or []),
-            "clauses": len(pkg.get("clauses") or []),
-            "slots": len(pkg.get("slots") or []),
-            "relations": len(pkg.get("relations") or []),
-            "units": len(pkg.get("units") or []),
-            "tables": len(pkg.get("tables") or []),
-            "low_confidence": ledger.get("low_confidence"),
-            "failed_pages": ledger.get("failed_pages"),
-            "unresolved_refs": ledger.get("unresolved_refs"),
-            "models": bool((pkg.get("run") or {}).get("model_runs") is not None),
-            "model_runs": len((pkg.get("run") or {}).get("model_runs") or []),
-        }
 
     def _send_json(self, payload: dict[str, Any], *, status: int = 200) -> None:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")

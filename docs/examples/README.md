@@ -1,5 +1,7 @@
 # 示例合同试跑
 
+完整功能与操作说明见 [`../使用说明.md`](../使用说明.md)；Agent 工具见 [`../contracts/llm-tools.md`](../contracts/llm-tools.md)。
+
 样例文件：
 
 - `自愿性认证合同汇编（示范文本）.docx`

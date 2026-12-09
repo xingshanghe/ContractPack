@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass, field
 
+from contractpack.clause_flags import is_title_only_parent
 from contractpack.hashing import sha256_hex
 from contractpack.models.types import Clause, Edge, Unit
 
@@ -63,11 +64,20 @@ def build_units(
     budget: int = 2400,
     chars_per_token: float = 1.6,
 ) -> UnitsResult:
-    """One unit per clause: header + body + reference closure under token budget."""
+    """One unit per non–title-only clause: header + body + reference closure.
+
+    Structural title-only parents (heading with children, no body) stay in the
+    clause tree but are omitted here; child units still carry path headers.
+    """
     result = UnitsResult()
     by_key = {c.key: c for c in clauses}
 
     for clause in clauses:
+        # Structural title-only parents stay in the clause tree but are not
+        # useful as standalone retrieval units; children carry path headers.
+        if is_title_only_parent(clause):
+            continue
+
         header = _header_for(clause, by_key)
         defs = _def_hits(clause, edges)
         if defs:
@@ -76,12 +86,13 @@ def build_units(
         body_tokens = _tokens(clause.text, chars_per_token)
         header_tokens = _tokens(header, chars_per_token)
         used = body_tokens + header_tokens
-        degrade = 0
+        # Synthetic orphan salvage is always degraded so downstream can tell.
+        degrade = 1 if clause.source == "orphan_salvage" else 0
         truncated_at: str | None = None
 
         # If body alone exceeds budget, truncate conceptually and degrade.
         if used > budget:
-            degrade = 1
+            degrade = max(degrade, 1)
             used = budget
             truncated_at = clause.key
             result.warnings.append(f"unit_body_over_budget:{clause.key}")

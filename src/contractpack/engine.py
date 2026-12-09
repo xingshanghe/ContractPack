@@ -10,7 +10,13 @@ from pathlib import Path
 from typing import Any
 
 from contractpack.artifacts import load_package, package_diff, write_run_artifacts
-from contractpack.config import Config, EngineSettings, identity_fingerprint, load_config
+from contractpack.config import (
+    Config,
+    EngineSettings,
+    identity_fingerprint,
+    inject_provider_api_keys,
+    load_config,
+)
 from contractpack.errors import ReasonCode, RejectError, VerifyError
 from contractpack.hashing import package_hash, package_id_from_hash
 from contractpack.models.factory import build_gateway
@@ -23,11 +29,13 @@ from contractpack.models.types import (
     RoutePlan,
     versions_w1,
 )
+from contractpack.models_mode import models_allowed, models_mode
 from contractpack.package_builder import build_package
 from contractpack.rules.loader import resolve_rules
 from contractpack.s0_ingest import ingest
 from contractpack.s1_route import build_route, probe_bytes
 from contractpack.s2_parse import parse_document
+from contractpack.s3_escalate import needs_model_escalation
 from contractpack.s3_structure import structure_blocks
 from contractpack.s4_extract import extract_slots
 from contractpack.s5_relations import relate
@@ -153,20 +161,28 @@ class Engine:
         self.gateway = gateway
         self._ocr_provider = None
         self.executor: TaskExecutor | None = None
-        if self.settings.parse.models:
-            if self.gateway is None:
-                self.gateway = build_gateway(self.settings)
-            self.registry.require_prompts()
-            self.executor = TaskExecutor(
-                config=self.settings,
-                registry=self.registry,
-                gateway=self.gateway,
-                prompts=self.prompts,
-                cache=self.cache,
-                telemetry=self.telemetry,
-                chars_per_token=self.settings.parse.chars_per_token,
-                progress=progress,
-            )
+        # Eager executor only for forced-on; auto prepares lazily on escalate.
+        if models_mode(self.settings) == "on":
+            self._ensure_executor()
+
+    def _ensure_executor(self) -> TaskExecutor:
+        """Build TaskExecutor once (prompts + gateway)."""
+        if self.executor is not None:
+            return self.executor
+        if self.gateway is None:
+            self.gateway = build_gateway(self.settings)
+        self.registry.require_prompts()
+        self.executor = TaskExecutor(
+            config=self.settings,
+            registry=self.registry,
+            gateway=self.gateway,
+            prompts=self.prompts,
+            cache=self.cache,
+            telemetry=self.telemetry,
+            chars_per_token=self.settings.parse.chars_per_token,
+            progress=self.progress,
+        )
+        return self.executor
 
     @classmethod
     def from_config(
@@ -176,11 +192,13 @@ class Engine:
         profile: str | None = None,
         sets: list[str] | None = None,
         no_model: bool | None = None,
+        provider_api_keys: dict[str, str] | None = None,
         gateway: Any | None = None,
         trace_dir: Path | None = None,
         progress: ProgressSink | None = None,
     ) -> Engine:
         cfg = load_config(path, profile=profile, sets=sets, no_model=no_model)
+        cfg = inject_provider_api_keys(cfg, provider_api_keys)
         return cls(cfg, gateway=gateway, trace_dir=trace_dir, progress=progress)
 
     def _emit(self, type: str, *, run_id: str | None = None, stage: str | None = None, **data: Any) -> None:
@@ -255,11 +273,11 @@ class Engine:
         versions["ocr"] = ocr_ver
         versions["doc_role"] = self.settings.parse.doc_role
         versions["rules"] = self.rules.rules_ver
-        models_enabled = bool(self.settings.parse.models)
+        mode = models_mode(self.settings)
+        allowed = models_allowed(self.settings, gateway=self.gateway)
+        # Package marks models_enabled when model path actually ran (on, or auto escalate).
+        models_used = mode == "on"
         config_hash = None
-        if models_enabled:
-            versions["config"] = self.settings.config_schema_ver
-            config_hash = identity_fingerprint(self.settings)
 
         stages = set(self.settings.parse.stages)
         clauses = []
@@ -268,15 +286,69 @@ class Engine:
         if any(p.reason_code == "ocr_not_executed" for p in pages):
             if "ocr_not_executed" not in warnings:
                 warnings.append("ocr_not_executed")
+        # Include route-planned OCR signals for escalation policy.
+        for w in route.expected_warnings or []:
+            if w not in warnings:
+                warnings.append(w)
         if "S3" in stages:
-            self._emit("stage_started", run_id=run_id, stage="S3", models=models_enabled)
             versions["structure"] = STRUCTURE_VER_S3
-            structured = structure_blocks(
-                blocks,
-                rules=self.rules,
-                parse=self.settings.parse,
-                executor=self.executor if models_enabled else None,
-            )
+            if mode == "on":
+                executor = self._ensure_executor()
+                self._emit("stage_started", run_id=run_id, stage="S3", models=True, mode=mode)
+                structured = structure_blocks(
+                    blocks,
+                    rules=self.rules,
+                    parse=self.settings.parse,
+                    executor=executor,
+                )
+            else:
+                # Rules-first (off and auto).
+                self._emit("stage_started", run_id=run_id, stage="S3", models=False, mode=mode)
+                structured = structure_blocks(
+                    blocks,
+                    rules=self.rules,
+                    parse=self.settings.parse,
+                    executor=None,
+                )
+                if mode == "auto" and allowed:
+                    need, reasons = needs_model_escalation(
+                        stats=structured.stats,
+                        route=route,
+                        warnings=list(warnings) + list(structured.warnings),
+                    )
+                    if need:
+                        self._emit(
+                            "model_escalation",
+                            run_id=run_id,
+                            stage="S3",
+                            reasons=reasons,
+                            stats=dict(structured.stats),
+                        )
+                        try:
+                            executor = self._ensure_executor()
+                            structured = structure_blocks(
+                                blocks,
+                                rules=self.rules,
+                                parse=self.settings.parse,
+                                executor=executor,
+                            )
+                            models_used = True
+                            warnings = list(warnings) + [
+                                f"model_escalated:{','.join(reasons)}"
+                            ]
+                        except Exception as exc:  # keep rules-only tree
+                            warnings = list(warnings) + [
+                                f"model_escalate_failed:{type(exc).__name__}"
+                            ]
+                            self._emit(
+                                "model_escalation_failed",
+                                run_id=run_id,
+                                stage="S3",
+                                reasons=reasons,
+                                error=str(exc),
+                                error_type=type(exc).__name__,
+                            )
+
             clauses = structured.clauses
             tables = structured.tables
             warnings = list(warnings) + list(structured.warnings)
@@ -286,6 +358,8 @@ class Engine:
                 stage="S3",
                 clauses=len(clauses),
                 tables=len(tables),
+                models=models_used,
+                escalated=models_used and mode == "auto",
             )
             self._emit(
                 "counts",
@@ -296,6 +370,13 @@ class Engine:
                 clauses=len(clauses),
                 tables=len(tables),
             )
+
+        # Only stamp model identity onto the package when models actually ran,
+        # so rules-only auto ≈ --no-model for package_hash.
+        if models_used:
+            versions["models_mode"] = mode
+            versions["config"] = self.settings.config_schema_ver
+            config_hash = identity_fingerprint(self.settings)
 
         return ParsedDocument(
             blob=ing.blob,
@@ -311,7 +392,7 @@ class Engine:
             started_at=_now_iso(),
             versions=versions,
             config_hash=config_hash,
-            models_enabled=models_enabled,
+            models_enabled=models_used,
             model_runs=[],
             clauses=clauses,
             tables=tables,
@@ -321,7 +402,7 @@ class Engine:
 
     def package(self, parsed: ParsedDocument, *, units: bool = False) -> dict[str, Any]:
         stages = set(self.settings.parse.stages)
-        models_enabled = bool(self.settings.parse.models)
+        models_enabled = bool(parsed.models_enabled)
         want_units = units or ("S6" in stages)
         run_id = parsed.run_id
 
@@ -652,6 +733,7 @@ def run_to_dir(
     profile: str | None = None,
     sets: list[str] | None = None,
     no_model: bool | None = None,
+    provider_api_keys: dict[str, str] | None = None,
     progress: ProgressSink | None = None,
     record_history: bool = True,
 ) -> dict[str, Any]:
@@ -660,6 +742,7 @@ def run_to_dir(
     ``no_model=None`` keeps config/profile defaults; pass ``True`` to force rules-only.
     Always writes ``out/trace/events.jsonl``; optional ``progress`` is fan-out alongside it.
     When ``record_history`` is true, appends a row to the workspace SQLite history DB.
+    ``provider_api_keys`` injects inline provider secrets without touching process env.
     """
     from contractpack.observe.events import FanoutSink, JsonlSink
 
@@ -676,6 +759,7 @@ def run_to_dir(
         profile=profile,
         sets=sets,
         no_model=no_model,
+        provider_api_keys=provider_api_keys,
         trace_dir=out / "trace",
         progress=sink,
     )
@@ -698,7 +782,8 @@ def run_to_dir(
             out_root=str(out.resolve()),
             out_rel=out_rel,
             profile=profile,
-            models_enabled=bool(eng.settings.parse.models),
+            # Provisional; finish() overwrites with parsed.models_enabled (actual use).
+            models_enabled=False,
         )
     emit_safe(
         sink,
@@ -708,7 +793,9 @@ def run_to_dir(
             source=source,
             out=str(out),
             units=units,
-            models=bool(eng.settings.parse.models),
+            models=False,
+            models_mode=models_mode(eng.settings),
+            models_allowed=models_allowed(eng.settings, gateway=eng.gateway),
             profile=profile,
         ),
     )
@@ -768,6 +855,7 @@ def run_to_dir(
                 slots=len(pkg.get("slots") or []),
                 units=len(pkg.get("units") or []),
                 model_runs=len(run.get("model_runs") or []),
+                models_enabled=bool(parsed.models_enabled),
             )
         return pkg
     except Exception as exc:

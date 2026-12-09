@@ -7,6 +7,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from contractpack.clause_flags import is_title_only_parent
+
 
 def load_package(out_dir: str | Path) -> dict[str, Any] | None:
     path = Path(out_dir) / "contract-package.json"
@@ -22,12 +24,75 @@ def _hit(text: str, q: str) -> bool:
     return q.casefold() in text.casefold()
 
 
+_SNIPPET_MAX = 40
+
+
+def clause_index(clauses: list[dict[str, Any]] | None) -> dict[str, dict[str, Any]]:
+    """Map clause key/uid/number → clause for relation label joins."""
+    index: dict[str, dict[str, Any]] = {}
+    for c in clauses or []:
+        if not isinstance(c, dict):
+            continue
+        for k in (c.get("key"), c.get("uid"), c.get("number")):
+            sk = str(k or "").strip()
+            if sk and sk not in index:
+                index[sk] = c
+    return index
+
+
+def clause_label(
+    clause: dict[str, Any] | None,
+    key: str,
+    *,
+    max_snippet: int = _SNIPPET_MAX,
+) -> str:
+    """Human-readable endpoint label: ``number/key + title`` or text snippet."""
+    key_s = str(key or "").strip()
+    if not key_s:
+        return ""
+    if not clause:
+        return key_s
+    head = str(clause.get("number") or clause.get("key") or key_s).strip() or key_s
+    title = str(clause.get("title") or "").strip()
+    if title:
+        return f"{head} {title}"
+    text = " ".join(str(clause.get("text") or "").split())
+    if text:
+        snippet = text if len(text) <= max_snippet else text[: max_snippet - 1].rstrip() + "…"
+        return f"{head} {snippet}"
+    return head
+
+
+def enrich_relation(
+    rel: dict[str, Any],
+    by_key: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    """Return a shallow copy of ``rel`` with from/to/resolved labels joined in."""
+    out = dict(rel)
+    src = str(rel.get("from") or "").strip()
+    dst = rel.get("to")
+    resolved = rel.get("resolved_to")
+    out["from_label"] = clause_label(by_key.get(src), src) if src else ""
+    if dst in (None, ""):
+        out["to_label"] = ""
+    else:
+        dst_s = str(dst)
+        out["to_label"] = clause_label(by_key.get(dst_s), dst_s)
+    if resolved in (None, ""):
+        out["resolved_label"] = ""
+    else:
+        res_s = str(resolved)
+        out["resolved_label"] = clause_label(by_key.get(res_s), res_s)
+    return out
+
+
 def search_package(pkg: dict[str, Any], q: str, *, limit: int = 80) -> list[dict[str, Any]]:
     """Full-text-ish scan over clauses / slots / units / tables / relations."""
     q = (q or "").strip()
     if not q:
         return []
     hits: list[dict[str, Any]] = []
+    by_key = clause_index(pkg.get("clauses"))
 
     for c in pkg.get("clauses") or []:
         blob = " ".join(
@@ -97,14 +162,30 @@ def search_package(pkg: dict[str, Any], q: str, *, limit: int = 80) -> list[dict
             return hits
 
     for r in pkg.get("relations") or []:
-        blob = " ".join(str(x or "") for x in (r.get("from"), r.get("to"), r.get("type"), r.get("text")))
+        enriched = enrich_relation(r, by_key)
+        blob = " ".join(
+            str(x or "")
+            for x in (
+                enriched.get("from"),
+                enriched.get("to"),
+                enriched.get("type"),
+                enriched.get("text"),
+                enriched.get("from_label"),
+                enriched.get("to_label"),
+                enriched.get("resolved_label"),
+            )
+        )
         if _hit(blob, q):
             hits.append(
                 {
                     "kind": "relation",
-                    "id": f"{r.get('from')}->{r.get('to')}",
-                    "title": f"{r.get('type')}: {r.get('from')} → {r.get('to')}",
-                    "snippet": r.get("text") or "",
+                    "id": f"{enriched.get('from')}->{enriched.get('to')}",
+                    "title": (
+                        f"{enriched.get('type')}: "
+                        f"{enriched.get('from_label') or enriched.get('from')} → "
+                        f"{enriched.get('to_label') or enriched.get('to')}"
+                    ),
+                    "snippet": enriched.get("text") or "",
                     "score": 0.6,
                 }
             )
@@ -139,11 +220,14 @@ def list_content(
     else:
         return {"ok": False, "error": f"unknown kind: {kind}"}
 
+    by_key = clause_index(pkg.get("clauses")) if kind == "relations" else {}
+
     if q:
         qf = q.casefold()
         filtered = []
         for it in items_raw:
-            blob = json.dumps(it, ensure_ascii=False)
+            probe = enrich_relation(it, by_key) if kind == "relations" else it
+            blob = json.dumps(probe, ensure_ascii=False)
             if qf in blob.casefold():
                 filtered.append(it)
         items_raw = filtered
@@ -164,6 +248,12 @@ def list_content(
                     "confidence": it.get("confidence"),
                     "text": it.get("text"),
                     "spans": it.get("spans"),
+                    "parent": it.get("parent"),
+                    "children": list(it.get("children") or []),
+                    "level": it.get("level"),
+                    "path": list(it.get("path") or []),
+                    "title_only": is_title_only_parent(it),
+                    "fingerprint": it.get("fingerprint"),
                 }
             )
         elif kind == "slots":
@@ -191,10 +281,100 @@ def list_content(
                     "confidence": it.get("confidence"),
                 }
             )
+        elif kind == "relations":
+            slim.append(enrich_relation(it, by_key))
         else:
             slim.append(it)
 
     return {"ok": True, "kind": kind, "total": total, "offset": offset, "limit": limit, "items": slim}
+
+
+UNRESOLVED_NODE_ID = "__unresolved__"
+
+
+def relations_as_graph(
+    relations: list[dict[str, Any]] | None,
+    *,
+    clauses: list[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
+    """Project edge-list ``relations`` into ``{nodes, edges}`` for network views.
+
+    Storage stays as a flat, readable edge list on the package. This helper is a
+    read-only render projection: vertices are clause keys (plus one shared
+    placeholder for dangling refs), and each relation becomes a directed edge.
+    When ``clauses`` is provided, nodes/edges are annotated with human labels.
+    """
+    by_key = clause_index(clauses)
+    nodes: dict[str, dict[str, Any]] = {}
+    edges: list[dict[str, Any]] = []
+
+    def ensure(node_id: str, *, unresolved: bool = False) -> None:
+        if node_id in nodes:
+            return
+        if unresolved:
+            nodes[node_id] = {
+                "id": node_id,
+                "label": "∅",
+                "title": "",
+                "unresolved": True,
+            }
+            return
+        clause = by_key.get(node_id)
+        nodes[node_id] = {
+            "id": node_id,
+            "label": clause_label(clause, node_id),
+            "title": str((clause or {}).get("title") or "").strip(),
+            "unresolved": False,
+        }
+
+    for idx, rel in enumerate(relations or []):
+        src = str(rel.get("from") or "").strip()
+        if not src:
+            continue
+        ensure(src)
+        etype = str(rel.get("type") or "ref")
+        resolved = rel.get("resolved_to")
+        explicit = rel.get("to")
+        target_raw = resolved if resolved not in (None, "") else explicit
+        if target_raw in (None, ""):
+            # Definitions annotate a clause; don't dump them onto the dangling hub.
+            if etype == "def":
+                target = src
+                dangling = False
+            else:
+                ensure(UNRESOLVED_NODE_ID, unresolved=True)
+                target = UNRESOLVED_NODE_ID
+                dangling = True
+        else:
+            target = str(target_raw)
+            ensure(target)
+            dangling = False
+        enriched = enrich_relation(rel, by_key)
+        edges.append(
+            {
+                "id": f"e{idx}",
+                "source": src,
+                "target": target,
+                "type": etype,
+                "text": rel.get("text") or "",
+                "confidence": rel.get("confidence"),
+                "unresolved": dangling,
+                "from": rel.get("from"),
+                "to": rel.get("to"),
+                "resolved_to": rel.get("resolved_to"),
+                "from_label": enriched.get("from_label", ""),
+                "to_label": enriched.get("to_label", ""),
+                "resolved_label": enriched.get("resolved_label", ""),
+            }
+        )
+
+    return {
+        "ok": True,
+        "nodes": list(nodes.values()),
+        "edges": edges,
+        "node_count": len(nodes),
+        "edge_count": len(edges),
+    }
 
 
 def get_clause(pkg: dict[str, Any], key: str) -> dict[str, Any] | None:
@@ -324,6 +504,19 @@ def load_model_runs(out_dir: str | Path) -> list[dict[str, Any]]:
     return rows
 
 
+def _safe_under(root: Path, rel: Any) -> Path | None:
+    """Resolve ``rel`` under ``root``; reject absolute / escape paths."""
+    from contractpack.observe.runs import resolve_under
+
+    text = str(rel or "").strip()
+    if not text or text.startswith(("/", "\\")) or ".." in Path(text).parts:
+        return None
+    target = resolve_under(root, text)
+    if target is None or not target.is_file():
+        return None
+    return target
+
+
 def load_model_io(out_dir: str | Path, run: dict[str, Any]) -> dict[str, Any]:
     """Resolve prompt/response text for a model-run row."""
     out = Path(out_dir)
@@ -332,12 +525,12 @@ def load_model_io(out_dir: str | Path, run: dict[str, Any]) -> dict[str, Any]:
     prompt_path = run.get("prompt_path")
     response_path = run.get("response_path")
     if prompt_path:
-        p = out / prompt_path
-        if p.is_file():
+        p = _safe_under(out, prompt_path)
+        if p is not None:
             prompt = p.read_text(encoding="utf-8")
     if response_path:
-        p = out / response_path
-        if p.is_file():
+        p = _safe_under(out, response_path)
+        if p is not None:
             response = p.read_text(encoding="utf-8")
     # Legacy fallback by prompt_hash filename
     if prompt is None and run.get("prompt_hash"):

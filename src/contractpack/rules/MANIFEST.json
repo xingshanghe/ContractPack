@@ -1,7 +1,7 @@
 {
   "rules_ver": "rules-1.0.0",
   "files": {
-    "numbering.json": "sha256:1cea0ee409af997196a659087672d793ebea2bd907cbceb5ceb670d7600f326c",
+    "numbering.json": "sha256:e0451fabfb98d23e4cb965c16f1c683cbc11b1a09d977c892709a2f822616c9f",
     "refs.json": "sha256:0335bc2d54db861e61dfa88f5b9dc1a89eaec6dc5cda68f78a00b53dfd4c53e6",
     "roles/bid_response/slots/bid.json": "sha256:e0e0fce7e86b34862c5116d29a3a84bacb51a7a4f5d82624a81ddd6e98e4fb07",
     "roles/tender/slots/tender.json": "sha256:cf393f0be2cac1930f51057935c8a1e286f38283b6d5f811e3b6b95a4e48aeb0",

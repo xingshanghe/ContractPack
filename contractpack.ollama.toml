@@ -7,7 +7,7 @@
 # Prefer llama3.2 for reliable JSON. Switch mid to qwen3:4b once validated.
 
 [parse]
-models = true
+models = "auto"
 
 [cache]
 enabled = true

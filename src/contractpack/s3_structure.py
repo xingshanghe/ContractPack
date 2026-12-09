@@ -11,6 +11,8 @@ from contractpack.hashing import sha256_hex
 from contractpack.models.types import Block, Clause, Table
 from contractpack.rules.loader import RulePack
 from contractpack.rules.numbering import HeadingScore, is_attachment_heading, score_heading
+from contractpack.s3_orphan_salvage import salvage_orphans
+from contractpack.s3_repair_numbering import repair_clause_numbering
 from contractpack.tasks.executor import TaskExecutor, TaskOutcome, UnitInput
 
 
@@ -22,6 +24,7 @@ class StructureResult:
     warnings: list[str] = field(default_factory=list)
     stats: dict[str, Any] = field(default_factory=dict)
     t2_calls: int = 0
+    t3_calls: int = 0
 
 
 def _uid(key: str, text: str, page: int) -> str:
@@ -76,6 +79,11 @@ def _rule_decide_heading(
         and (reasons & {"style_heading", "short_line", "bold", "neighbor_ok"})
     ):
         return True, score.hit.level, min(1.0, max(score.score, high * 0.9)), "rule_number"
+
+    # Bold short titles score ~0.20 (< ambiguous_low) but are reliable headings.
+    if score.hit is None and "bold" in reasons and "short_line" in reasons:
+        level = int((block.style or {}).get("h") or 1)
+        return True, level, min(1.0, max(score.score, 0.40)), "rule_style"
 
     if score.score < low:
         return False, 0, score.score, "rule"
@@ -169,9 +177,25 @@ def structure_blocks(
         prev = blocks[i - 1] if i > 0 else None
         nxt = blocks[i + 1] if i + 1 < len(blocks) else None
         if executor is None:
-            if block.type == "heading" or (block.style or {}).get("h") is not None:
-                level = int((block.style or {}).get("h") or (score.hit.level if score.hit else 1))
-                provisional[i] = (block, True, level, score.score, "rule_style", score)
+            style = block.style or {}
+            reasons = set(score.reasons)
+            # Bold+short scores ~0.20 (< ambiguous_low); still treat as heading
+            # in rules-only mode so nonstd titles aren't deferred to salvage.
+            bold_short = "bold" in reasons and "short_line" in reasons
+            styleish = (
+                block.type == "heading"
+                or style.get("h") is not None
+                or "style_heading" in reasons
+                or bold_short
+                or (
+                    score.score >= parse.heading_ambiguous_low
+                    and (reasons & {"style_heading", "bold"})
+                    and ("short_line" in reasons or "style_heading" in reasons)
+                )
+            )
+            if styleish:
+                level = int(style.get("h") or (score.hit.level if score.hit else 1))
+                provisional[i] = (block, True, level, max(score.score, 0.40), "rule_style", score)
                 prev_level = level
                 stats["headings"] += 1
             else:
@@ -294,6 +318,39 @@ def structure_blocks(
         if source != "attachment":
             stack.append(clause)
         i = j
+
+    stats["orphans_raw"] = int(stats.get("orphans", 0))
+    stats["orphans_salvaged"] = 0
+
+    if result.orphan_blocks and getattr(parse, "orphan_salvage", True):
+        salvaged = salvage_orphans(
+            result.orphan_blocks,
+            existing_clauses=result.clauses,
+            numbering=numbering,
+            parse=parse,
+        )
+        if salvaged.clauses or salvaged.remaining_blocks != result.orphan_blocks:
+            result.clauses.extend(salvaged.clauses)
+            result.warnings.extend(salvaged.warnings)
+            stats["orphans_salvaged"] = int(salvaged.stats.get("orphans_salvaged", 0))
+            stats["salvage_clauses"] = len(salvaged.clauses)
+            # Keep only blocks that were not consumed into synthetic clauses.
+            result.orphan_blocks = list(salvaged.remaining_blocks)
+            stats["orphans"] = len(result.orphan_blocks)
+            # Avoid pointless model escalation once salvage produced structure.
+            if salvaged.clauses and int(stats.get("headings", 0)) == 0:
+                stats["headings"] = len(salvaged.clauses)
+
+    if executor is not None and result.clauses:
+        repaired, repair_warnings, t3_calls = repair_clause_numbering(
+            result.clauses,
+            executor=executor,
+            parse=parse,
+        )
+        result.clauses = repaired
+        result.warnings.extend(repair_warnings)
+        stats["t3_calls"] = t3_calls
+        result.t3_calls = t3_calls
 
     stats["clauses"] = len(result.clauses)
     result.stats = stats

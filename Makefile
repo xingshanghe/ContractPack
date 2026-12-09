@@ -2,7 +2,8 @@
 #
 # Layout:
 #   workspace/input/   — drop source documents here
-#   workspace/output/  — all run / dashboard artifacts (subdirs per job)
+#   workspace/output/  — fixed project output root
+#     YYYY-MM-DD/<filename>/<task_id>/  — one folder per Pack job
 #
 # Quick start:
 #   make install
@@ -16,7 +17,7 @@ PIP         ?= $(PYTHON) -m pip
 WORKSPACE   ?= workspace
 INPUT       ?= $(WORKSPACE)/input
 OUTPUT      ?= $(WORKSPACE)/output
-OUT         ?= $(OUTPUT)/dashboard
+OUT         ?= $(OUTPUT)
 HOST        ?= 127.0.0.1
 PORT        ?= 8765
 PROFILE     ?=
@@ -40,7 +41,7 @@ help:
 	@echo ""
 	@echo "Layout:"
 	@echo "  $(INPUT)/   input documents"
-	@echo "  $(OUTPUT)/  run outputs (dashboard, qwen_docx, …)"
+	@echo "  $(OUTPUT)/  fixed output root → YYYY-MM-DD/<file>/<task_id>/"
 	@echo ""
 	@echo "Variables:"
 	@echo "  WORKSPACE=$(WORKSPACE)  INPUT=$(INPUT)  OUTPUT=$(OUTPUT)"
@@ -48,7 +49,6 @@ help:
 	@echo ""
 	@echo "Examples:"
 	@echo "  make dashboard"
-	@echo "  make dashboard OUT=$(OUTPUT)/qwen_docx"
 	@echo "  make pack DOC=$(INPUT)/sample.docx OUT=$(OUTPUT)/sample PROFILE=qwen"
 	@echo "  make dashboard OPEN=0"
 

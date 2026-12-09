@@ -60,6 +60,7 @@ def build_gateway(cfg: Config) -> ModelGateway:
             adapters[name] = OpenAICompatAdapter(
                 base_url=prov.base_url,
                 api_key_env=prov.api_key_env,
+                api_key=prov.api_key,
                 timeout_s=float(prov.timeout_s or cfg.models.timeout_s),
             )
         elif prov.type == "llama_cpp":

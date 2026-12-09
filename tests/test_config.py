@@ -12,7 +12,7 @@ from contractpack.errors import ReasonCode
 
 def test_default_config_loads() -> None:
     cfg = load_config(no_model=True)
-    assert cfg.parse.models is False
+    assert cfg.parse.models == "off"
     assert cfg.route.pdf_text_full == 0.80
     assert "fake" in cfg.models.providers
 

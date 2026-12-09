@@ -49,6 +49,24 @@
       "regex": "^\\d+[.、](?!\\d)",
       "level": 2,
       "weight": 0.40
+    },
+    {
+      "id": "cn_item",
+      "regex": "^第[一二三四五六七八九十百千零〇0-9]+款",
+      "level": 2,
+      "weight": 0.40
+    },
+    {
+      "id": "en_article",
+      "regex": "(?i)^Article\\s+[0-9]+(?:\\.[0-9]+)*",
+      "level": 1,
+      "weight": 0.40
+    },
+    {
+      "id": "en_section",
+      "regex": "(?i)^Section\\s+[0-9]+(?:\\.[0-9]+)*",
+      "level": 2,
+      "weight": 0.40
     }
   ],
   "scoring": {

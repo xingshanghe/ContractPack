@@ -39,6 +39,7 @@ dev = ["pytest>=8", "build>=1.2", "twine>=5", "ruff>=0.6", "reportlab>=4"]
 ocr = ["pytesseract>=0.3.10", "Pillow>=10", "pypdfium2>=4"]
 ocr-paddle = ["paddleocr>=2.7", "Pillow>=10", "pypdfium2>=4"]
 observe = ["textual>=1.0"]
+mcp = ["mcp>=1.0,<2"]
 
 [project.urls]
 Homepage = "https://github.com/xingshanghe/ContractPack"

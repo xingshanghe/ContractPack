@@ -10,7 +10,13 @@ from http.client import HTTPConnection
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
-from contractpack.observe.web import ObserveHandler, ObserveSession, STATIC_DIR, safe_stem
+from contractpack.observe.web import (
+    ObserveHandler,
+    ObserveSession,
+    STATIC_DIR,
+    make_run_out_rel,
+    safe_stem,
+)
 
 
 def _start(session: ObserveSession) -> tuple[ThreadingHTTPServer, int]:
@@ -35,6 +41,15 @@ def _req(port: int, method: str, path: str, body: bytes | None = None, headers: 
 def test_safe_stem_sanitizes() -> None:
     assert safe_stem("My Contract (v1).docx") == "My_Contract_v1"
     assert safe_stem("../../../etc/passwd") == "passwd"
+    assert safe_stem("法务小助手采购合同.docx") == "法务小助手采购合同"
+
+
+def test_make_run_out_rel_layout() -> None:
+    from datetime import datetime, timezone
+
+    when = datetime(2026, 12, 8, 19, 55, tzinfo=timezone.utc)
+    rel = make_run_out_rel("法务合同.docx", "abc123def456", when=when)
+    assert rel == "2026-12-08/法务合同/abc123def456"
 
 
 def test_settings_snapshot_unaffected_for_running_job(tmp_path: Path) -> None:
@@ -74,6 +89,165 @@ def test_settings_snapshot_unaffected_for_running_job(tmp_path: Path) -> None:
         # Running job keeps enqueue-time snapshot
         assert after["jobs"][0]["models_enabled"] is False
         assert after["jobs"][0]["status"] == "running"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_list_runs_discovers_dated_and_legacy_layouts(tmp_path: Path) -> None:
+    root = tmp_path / "output"
+    dated = root / "2026-12-08" / "法务合同" / "abc123def456"
+    legacy = root / "runs" / "old_doc"
+    dash_legacy = root / "dashboard" / "runs" / "dash_doc"
+    for path, pid, source in (
+        (dated, "pkg_dated", "法务合同.docx"),
+        (legacy, "pkg_legacy", "old.docx"),
+        (dash_legacy, "pkg_dash", "dash.docx"),
+    ):
+        path.mkdir(parents=True)
+        (path / "contract-package.json").write_text(
+            json.dumps(
+                {
+                    "package_id": pid,
+                    "package_hash": "d" * 64,
+                    "run": {"run_id": "r", "model_runs": []},
+                    "document": {
+                        "source": source,
+                        "format": "docx",
+                        "pages": 1,
+                        "quality": {"tier": "A"},
+                    },
+                    "blocks": [],
+                    "clauses": [],
+                    "slots": [],
+                    "relations": [],
+                    "units": [],
+                    "ledger": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    session = ObserveSession(out_dir=root)
+    server, port = _start(session)
+    try:
+        status, runs = _req(port, "GET", "/api/runs")
+        assert status == 200
+        rels = {r["rel"] for r in runs["runs"]}
+        assert "2026-12-08/法务合同/abc123def456" in rels
+        assert "runs/old_doc" in rels
+        assert "dashboard/runs/dash_doc" in rels
+
+        status, switched = _req(
+            port,
+            "POST",
+            "/api/active-run",
+            body=json.dumps({"rel": "runs/dash_doc"}).encode(),
+            headers={"Content-Type": "application/json"},
+        )
+        assert status == 200
+        assert switched["ok"] is True
+        assert switched["active_run"] == "dashboard/runs/dash_doc"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_list_runs_exposes_source_name_and_created_at(tmp_path: Path) -> None:
+    """Run switcher needs human labels: filename title + timestamp subtitle."""
+    root = tmp_path / "output"
+    dated = root / "2026-12-08" / "法务合同" / "abc123def456"
+    dated.mkdir(parents=True)
+    (dated / "contract-package.json").write_text(
+        json.dumps(
+            {
+                "package_id": "pkg_ui",
+                "package_hash": "e" * 64,
+                "run": {
+                    "run_id": "r1",
+                    "started_at": "2026-12-08T19:55:16+08:00",
+                    "model_runs": [],
+                },
+                "document": {
+                    "source": "/tmp/uploads/法务小助手采购合同.docx",
+                    "format": "docx",
+                    "pages": 1,
+                    "quality": {"tier": "A"},
+                },
+                "blocks": [],
+                "clauses": [],
+                "slots": [],
+                "relations": [],
+                "units": [],
+                "ledger": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    session = ObserveSession(out_dir=root)
+    server, port = _start(session)
+    try:
+        status, payload = _req(port, "GET", "/api/runs")
+        assert status == 200
+        by_rel = {r["rel"]: r for r in payload["runs"]}
+        entry = by_rel["2026-12-08/法务合同/abc123def456"]
+        assert entry["source_name"] == "法务小助手采购合同.docx"
+        assert entry["created_at"] == "2026-12-08T19:55:16+08:00"
+        assert entry["label"] == "法务小助手采购合同.docx"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_list_runs_history_aliases_dashboard_runs(tmp_path: Path) -> None:
+    """History may store runs/X while discovery finds dashboard/runs/X."""
+    from contractpack.observe.history import RunHistoryStore
+
+    root = tmp_path / "output"
+    dash = root / "dashboard" / "runs" / "upload_2"
+    dash.mkdir(parents=True)
+    (dash / "contract-package.json").write_text(
+        json.dumps(
+            {
+                "package_id": "pkg_dash",
+                "package_hash": "f" * 64,
+                "run": {"run_id": "r", "started_at": "2026-12-08T19:50:00+08:00", "model_runs": []},
+                "document": {
+                    "source": "/tmp/df585775103c4f92a58c61a5f9d6add4_法务小助手采购合同.docx",
+                    "format": "docx",
+                    "pages": 1,
+                    "quality": {"tier": "A"},
+                },
+                "blocks": [],
+                "clauses": [],
+                "slots": [],
+                "relations": [],
+                "units": [],
+                "ledger": {},
+            }
+        ),
+        encoding="utf-8",
+    )
+    hist = RunHistoryStore(root / "history.sqlite")
+    hist.start(
+        source_name="法务小助手采购合同.docx",
+        source_path="/tmp/upload.docx",
+        out_root=str(dash.resolve()),
+        out_rel="runs/upload_2",
+        history_id="hist1",
+    )
+    hist.finish("hist1", status="done")
+
+    session = ObserveSession(out_dir=root, history=hist)
+    server, port = _start(session)
+    try:
+        status, payload = _req(port, "GET", "/api/runs")
+        assert status == 200
+        by_rel = {r["rel"]: r for r in payload["runs"]}
+        entry = by_rel["dashboard/runs/upload_2"]
+        assert entry["source_name"] == "法务小助手采购合同.docx"
+        assert entry["label"] == "法务小助手采购合同.docx"
     finally:
         server.shutdown()
         server.server_close()
@@ -208,7 +382,11 @@ def test_pack_multipart_writes_runs_dirs(tmp_path: Path, monkeypatch) -> None:
         assert status == 200, packed
         assert packed["ok"] is True
         assert len(packed["job_ids"]) == 2
-        assert packed["active_run"].startswith("runs/")
+        # Fixed layout: YYYY-MM-DD/<filename>/<task_id>
+        active_parts = Path(packed["active_run"]).parts
+        assert len(active_parts) == 3
+        assert active_parts[1] == "alpha"
+        assert active_parts[2] == packed["job_ids"][0]
 
         # Wait for serial worker
         deadline = time.time() + 5
@@ -223,14 +401,16 @@ def test_pack_multipart_writes_runs_dirs(tmp_path: Path, monkeypatch) -> None:
 
         assert len(calls) == 2
         assert calls[0]["no_model"] is False
-        assert calls[0]["sets"] == ["parse.models=true"]
+        assert calls[0]["sets"] == ["parse.models=auto"]
         assert calls[0]["units"] is True
-        assert (root / "runs" / "alpha" / "contract-package.json").is_file()
-        assert (root / "runs" / "beta" / "contract-package.json").is_file()
+        assert (root / packed["jobs"][0]["out_rel"] / "contract-package.json").is_file()
+        assert (root / packed["jobs"][1]["out_rel"] / "contract-package.json").is_file()
 
-        # Order preserved
-        assert Path(calls[0]["out"]).name == "alpha"
-        assert Path(calls[1]["out"]).name == "beta"
+        # Order preserved; leaf dir is task id, parent is filename stem
+        assert Path(calls[0]["out"]).name == packed["job_ids"][0]
+        assert Path(calls[0]["out"]).parent.name == "alpha"
+        assert Path(calls[1]["out"]).name == packed["job_ids"][1]
+        assert Path(calls[1]["out"]).parent.name == "beta"
 
         conn = HTTPConnection("127.0.0.1", port, timeout=5)
         conn.request("GET", "/")
@@ -238,7 +418,7 @@ def test_pack_multipart_writes_runs_dirs(tmp_path: Path, monkeypatch) -> None:
         html = res.read().decode()
         conn.close()
         assert res.status == 200
-        assert "DASHBOARD" in html
+        assert "CONTRACTPACK" in html
         assert (STATIC_DIR / "dashboard.html").is_file()
     finally:
         server.shutdown()
@@ -320,7 +500,8 @@ def test_dashboard_route_served(tmp_path: Path) -> None:
         html = res.read().decode()
         conn.close()
         assert res.status == 200
-        assert "CONTRACTPACK · DASHBOARD" in html
+        assert "CONTRACTPACK" in html
+        assert "ContractPack Dashboard" in html
     finally:
         server.shutdown()
         server.server_close()

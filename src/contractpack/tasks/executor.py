@@ -52,6 +52,13 @@ def _default_evidence(spec: TaskSpec, unit: UnitInput, parsed: dict[str, Any]) -
         level = parsed.get("level")
         if level is not None and not (1 <= int(level) <= 6):
             issues.append("level_out_of_range")
+    if spec.task_id == "repair_numbering":
+        level = parsed.get("level")
+        if level is not None and not (1 <= int(level) <= 6):
+            issues.append("level_out_of_range")
+        number = parsed.get("number")
+        if number is not None and not str(number).strip():
+            issues.append("empty_number")
     if spec.task_id == "classify_clause":
         allowed = {
             "payment",

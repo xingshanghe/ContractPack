@@ -9,7 +9,7 @@
 # selects which local model the executor calls.
 
 [parse]
-models = true
+models = "auto"
 
 [cache]
 enabled = true

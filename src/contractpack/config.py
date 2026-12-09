@@ -5,9 +5,11 @@ from __future__ import annotations
 import copy
 import os
 import sys
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
+
+ModelsMode = Literal["off", "auto", "on"]
 
 from jsonschema import Draft202012Validator
 
@@ -23,6 +25,8 @@ else:  # pragma: no cover
 
 DOC_ROLES = frozenset({"contract", "tender", "bid_response"})
 DEFAULT_DOC_ROLE = "contract"
+MODELS_MODES = frozenset({"off", "auto", "on"})
+DEFAULT_MODELS_MODE = "auto"
 
 
 @dataclass(frozen=True)
@@ -46,11 +50,13 @@ class RouteSettings:
 @dataclass(frozen=True)
 class ParseSettings:
     stages: tuple[str, ...] = ("S0", "S1", "S2", "S3", "S4", "S5", "S6")
-    models: bool = False
+    models: ModelsMode = DEFAULT_MODELS_MODE  # off | auto | on
     doc_role: str = DEFAULT_DOC_ROLE
     heading_threshold: float = 0.60
     heading_ambiguous_low: float = 0.35
     orphan_confidence: float = 0.60
+    orphan_salvage: bool = True
+    orphan_salvage_min_chars: int = 20
     slot_min_confidence: float = 0.60
     slot_fuzzy: float = 0.95
     max_clause_chars: int = 8000
@@ -63,6 +69,7 @@ class ProviderSettings:
     type: str
     base_url: str | None = None
     api_key_env: str | None = None
+    api_key: str | None = None
     timeout_s: float = 60.0
     fixture_dir: str | None = None
 
@@ -160,6 +167,8 @@ class Config:
                 "heading_threshold": d["parse"]["heading_threshold"],
                 "heading_ambiguous_low": d["parse"]["heading_ambiguous_low"],
                 "orphan_confidence": d["parse"]["orphan_confidence"],
+                "orphan_salvage": d["parse"]["orphan_salvage"],
+                "orphan_salvage_min_chars": d["parse"]["orphan_salvage_min_chars"],
                 "slot_min_confidence": d["parse"]["slot_min_confidence"],
                 "slot_fuzzy": d["parse"]["slot_fuzzy"],
                 "max_clause_chars": d["parse"]["max_clause_chars"],
@@ -187,6 +196,29 @@ def normalize_doc_role(value: str | None) -> str:
             f"parse.doc_role must be one of {sorted(DOC_ROLES)}; got {role!r}",
         )
     return role
+
+
+def normalize_models_mode(value: Any) -> ModelsMode:
+    """Normalize parse.models to off|auto|on (accepts legacy bools).
+
+    Callers must use this helper (or ``models_mode()``); never rely on
+    truthiness of ``ParseSettings.models`` — ``bool("off")`` is True.
+    """
+    if isinstance(value, bool):
+        return "on" if value else "off"
+    if value is None or value == "":
+        return DEFAULT_MODELS_MODE
+    text = str(value).strip().lower()
+    if text in {"true", "1", "yes"}:
+        return "on"
+    if text in {"false", "0", "no"}:
+        return "off"
+    if text in MODELS_MODES:
+        return text  # type: ignore[return-value]
+    raise ConfigError(
+        ReasonCode.CONFIG_INVALID,
+        f"parse.models must be one of {sorted(MODELS_MODES)} (or bool); got {value!r}",
+    )
 
 
 def _config_schema_path() -> Path:
@@ -342,11 +374,13 @@ def _to_config(data: dict[str, Any]) -> Config:
         route=RouteSettings(**route),
         parse=ParseSettings(
             stages=tuple(parse.get("stages") or ("S0", "S1", "S2", "S3", "S4", "S5", "S6")),
-            models=bool(parse.get("models", False)),
+            models=normalize_models_mode(parse.get("models", DEFAULT_MODELS_MODE)),
             doc_role=normalize_doc_role(parse.get("doc_role", DEFAULT_DOC_ROLE)),
             heading_threshold=float(parse.get("heading_threshold", 0.60)),
             heading_ambiguous_low=float(parse.get("heading_ambiguous_low", 0.35)),
             orphan_confidence=float(parse.get("orphan_confidence", 0.60)),
+            orphan_salvage=bool(parse.get("orphan_salvage", True)),
+            orphan_salvage_min_chars=int(parse.get("orphan_salvage_min_chars", 20)),
             slot_min_confidence=float(parse.get("slot_min_confidence", 0.60)),
             slot_fuzzy=float(parse.get("slot_fuzzy", 0.95)),
             max_clause_chars=int(parse.get("max_clause_chars", 8000)),
@@ -412,13 +446,19 @@ def load_config(
         merged = _deep_merge(merged, set_overlay)
 
     if no_model is True:
-        merged.setdefault("parse", {})["models"] = False
+        merged.setdefault("parse", {})["models"] = "off"
 
     # --set route.ocr_engine=none is coerced to Python None by _coerce_scalar;
     # restore the string enum so schema validation succeeds.
     route_merged = merged.setdefault("route", {})
     if route_merged.get("ocr_engine") is None:
         route_merged["ocr_engine"] = "none"
+
+    # Normalize parse.models before schema (accepts legacy bool / true|false strings).
+    parse_merged = merged.setdefault("parse", {})
+    parse_merged["models"] = normalize_models_mode(
+        parse_merged.get("models", DEFAULT_MODELS_MODE)
+    )
 
     _validate_schema(merged)
     _validate_refs(merged)
@@ -435,7 +475,25 @@ def redact_config_dict(data: dict[str, Any]) -> dict[str, Any]:
     out = copy.deepcopy(data)
     providers = ((out.get("models") or {}).get("providers") or {})
     for prov in providers.values():
-        if isinstance(prov, dict) and prov.get("api_key_env"):
-            prov["api_key_env"] = prov["api_key_env"]  # name ok
+        if not isinstance(prov, dict):
+            continue
+        if prov.get("api_key"):
             prov["api_key"] = "***"
     return out
+
+
+def inject_provider_api_keys(cfg: Config, keys: dict[str, str] | None) -> Config:
+    """Return a new Config with inline provider ``api_key`` values (immutable)."""
+    if not keys:
+        return cfg
+    providers = dict(cfg.models.providers)
+    changed = False
+    for name, key in keys.items():
+        text = str(key or "").strip()
+        if not text or name not in providers:
+            continue
+        providers[name] = replace(providers[name], api_key=text)
+        changed = True
+    if not changed:
+        return cfg
+    return replace(cfg, models=replace(cfg.models, providers=providers))

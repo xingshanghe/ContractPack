@@ -102,18 +102,18 @@ def _cmd_config_show(ns: argparse.Namespace) -> int:
 
 
 def _cmd_models_list(ns: argparse.Namespace) -> int:
+    from contractpack.config import redact_config_dict
+
     cfg = load_config(ns.config, profile=ns.profile, sets=ns.set)
-    print(
-        json.dumps(
-            {
-                "aliases": {k: v.__dict__ for k, v in cfg.models.aliases.items()},
-                "providers": {k: v.__dict__ for k, v in cfg.models.providers.items()},
-                "tasks": sorted(cfg.models.tasks),
-            },
-            ensure_ascii=False,
-            indent=2,
-        )
-    )
+    payload = {
+        "aliases": {k: v.__dict__ for k, v in cfg.models.aliases.items()},
+        "providers": {k: v.__dict__ for k, v in cfg.models.providers.items()},
+        "tasks": sorted(cfg.models.tasks),
+    }
+    # Redact inline provider secrets (api_key) before printing.
+    redacted = redact_config_dict({"models": {"providers": payload["providers"]}})
+    payload["providers"] = (redacted.get("models") or {}).get("providers") or payload["providers"]
+    print(json.dumps(payload, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -121,7 +121,7 @@ def _cmd_models_ping(ns: argparse.Namespace) -> int:
     eng = Engine.from_config(
         ns.config,
         profile=ns.profile,
-        sets=ns.set or ["parse.models=true"],
+        sets=ns.set or ["parse.models=on"],
     )
     ok = True
     if eng.gateway is not None and hasattr(eng.gateway, "health"):
@@ -285,7 +285,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-model",
         action="store_true",
-        help="force parse.models=false (0.1.0 baseline)",
+        help="force parse.models=off (rules-only; skip auto escalation)",
     )
 
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
@@ -389,7 +389,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_obs_ui.add_argument(
         "--out",
         required=True,
-        help="run output directory (created if missing; Pack writes under out/runs/)",
+        help="fixed output root (created if missing; Pack writes under out/YYYY-MM-DD/<file>/<task_id>/)",
     )
     p_obs_ui.add_argument("--host", default="127.0.0.1", help="bind host (default 127.0.0.1)")
     p_obs_ui.add_argument("--port", type=int, default=8765, help="bind port (default 8765)")
@@ -418,6 +418,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_obs_watch = obs_sub.add_parser("watch", help="tail out/trace/events.jsonl in Textual TUI")
     p_obs_watch.add_argument("path", help="run output directory")
     p_obs_watch.set_defaults(func=_cmd_observe_watch)
+
+    from contractpack.observe.cli_cmds import register_observe_commands
+
+    register_observe_commands(obs_sub)
+
+    from contractpack.tools.cli_cmds import register_mcp_commands, register_tools_commands
+
+    p_tools = sub.add_parser("tools", help="agent tool schemas / offline invoke (OpenAI-compatible)")
+    tools_sub = p_tools.add_subparsers(dest="tools_cmd", required=True)
+    register_tools_commands(tools_sub)
+
+    p_mcp = sub.add_parser("mcp", help="MCP stdio server (requires contractpack[mcp])")
+    mcp_sub = p_mcp.add_subparsers(dest="mcp_cmd", required=True)
+    register_mcp_commands(mcp_sub)
 
     return parser
 
