@@ -35,6 +35,10 @@ class EngineSettings:
     fail_fast: bool = False
 
 
+PDF_GEOMETRY_MODES = frozenset({"auto", "on", "off"})
+DEFAULT_PDF_GEOMETRY = "auto"
+
+
 @dataclass(frozen=True)
 class RouteSettings:
     rules_ver: str = "rules-1.0.0"
@@ -45,6 +49,7 @@ class RouteSettings:
     ocr_engine: str = "auto"  # auto | paddle | tesseract | none
     ocr_lang: str = "chi_sim+eng"
     ocr_dpi: int = 200
+    pdf_geometry: str = DEFAULT_PDF_GEOMETRY  # auto | on | off
 
 
 @dataclass(frozen=True)
@@ -196,6 +201,19 @@ def normalize_doc_role(value: str | None) -> str:
             f"parse.doc_role must be one of {sorted(DOC_ROLES)}; got {role!r}",
         )
     return role
+
+
+def normalize_pdf_geometry(value: Any) -> str:
+    """Normalize route.pdf_geometry to auto|on|off."""
+    if value is None or value == "":
+        return DEFAULT_PDF_GEOMETRY
+    text = str(value).strip().lower()
+    if text in PDF_GEOMETRY_MODES:
+        return text
+    raise ConfigError(
+        ReasonCode.CONFIG_INVALID,
+        f"route.pdf_geometry must be one of {sorted(PDF_GEOMETRY_MODES)}; got {value!r}",
+    )
 
 
 def normalize_models_mode(value: Any) -> ModelsMode:
@@ -369,9 +387,12 @@ def _to_config(data: dict[str, Any]) -> Config:
     aliases = {k: AliasSettings(**v) for k, v in (models.get("aliases") or {}).items()}
     tasks = {k: TaskOverride(**v) for k, v in (models.get("tasks") or {}).items()}
 
+    route_data = dict(route)
+    route_data["pdf_geometry"] = normalize_pdf_geometry(route_data.get("pdf_geometry"))
+
     return Config(
         engine=EngineSettings(**eng),
-        route=RouteSettings(**route),
+        route=RouteSettings(**route_data),
         parse=ParseSettings(
             stages=tuple(parse.get("stages") or ("S0", "S1", "S2", "S3", "S4", "S5", "S6")),
             models=normalize_models_mode(parse.get("models", DEFAULT_MODELS_MODE)),

@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from contractpack.anchors.quote import enrich_span
 from contractpack.config import ParseSettings
 from contractpack.hashing import sha256_hex
 from contractpack.models.types import Block, Clause, Slot
@@ -241,7 +242,12 @@ def _extract_from_text(
                         value=value,
                         normalized=normalized,
                         norm_ops=ops,
-                        span={"page": page, "char": [base + start, base + end]},
+                        span=enrich_span(
+                            {"page": page, "char": [base + start, base + end]},
+                            text=text,
+                            start=start,
+                            end=end,
+                        ),
                         confidence=conf,
                         source="rule",
                     )

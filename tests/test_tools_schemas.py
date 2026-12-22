@@ -25,6 +25,7 @@ def test_tool_names_whitelist() -> None:
         "get_clause",
         "get_unit",
         "export_context",
+        "locate_anchor",
     )
     defs = tool_definitions()
     assert [d["name"] for d in defs] == list(TOOL_NAMES)

@@ -147,6 +147,45 @@ def _export_context(args: dict[str, Any], session: ToolSession) -> tuple[dict[st
     )
 
 
+def _locate_anchor(args: dict[str, Any], session: ToolSession) -> tuple[dict[str, Any], None]:
+    pkg_dir, err = _require_package(session)
+    if err:
+        return err, None
+    exact = str(args.get("exact") or "")
+    if not exact.strip():
+        return {"ok": False, "error": "exact is required"}, None
+    prefix = str(args.get("prefix") or "")
+    suffix = str(args.get("suffix") or "")
+    clause_key = args.get("clause_key")
+    if clause_key is not None and not isinstance(clause_key, str):
+        return {"ok": False, "error": "clause_key must be a string"}, None
+    page = args.get("page")
+    page_i: int | None = None
+    if page is not None and page != "":
+        try:
+            page_i = int(page)
+        except (TypeError, ValueError):
+            return {"ok": False, "error": "page must be an integer"}, None
+        if page_i < 1:
+            return {"ok": False, "error": "page must be >= 1"}, None
+
+    from contractpack.anchors.resolve import resolve_anchor
+    from contractpack.observe.content import load_package
+
+    pkg = load_package(pkg_dir)  # type: ignore[arg-type]
+    if not pkg:
+        return {"ok": False, "error": "no package"}, None
+    result = resolve_anchor(
+        pkg,
+        exact=exact,
+        prefix=prefix,
+        suffix=suffix,
+        page=page_i,
+        clause_key=clause_key.strip() if isinstance(clause_key, str) and clause_key.strip() else None,
+    )
+    return result.to_dict(), None
+
+
 def invoke(
     name: str,
     arguments: dict[str, Any] | None,
@@ -174,4 +213,6 @@ def invoke(
         return _get_unit(args, session)
     if tool == "export_context":
         return _export_context(args, session)
+    if tool == "locate_anchor":
+        return _locate_anchor(args, session)
     return {"ok": False, "error": f"unknown tool: {name!r}"}, None

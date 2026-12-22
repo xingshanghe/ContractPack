@@ -36,7 +36,12 @@
           ]
         },
         "ocr_lang": { "type": "string", "minLength": 1 },
-        "ocr_dpi": { "type": "integer", "minimum": 72, "maximum": 600 }
+        "ocr_dpi": { "type": "integer", "minimum": 72, "maximum": 600 },
+        "pdf_geometry": {
+          "type": "string",
+          "enum": ["auto", "on", "off"],
+          "description": "Optional PDF file-space bbox enrich via pypdfium2 (auto=enable when installed)."
+        }
       }
     },
     "parse": {

@@ -10,6 +10,7 @@ TOOL_NAMES: tuple[str, ...] = (
     "get_clause",
     "get_unit",
     "export_context",
+    "locate_anchor",
 )
 
 _SCOPE_NOTE = (
@@ -125,6 +126,42 @@ def tool_definitions() -> list[dict[str, Any]]:
                     },
                 },
                 "required": [],
+                "additionalProperties": False,
+            },
+        },
+        {
+            "name": "locate_anchor",
+            "description": (
+                "Locate a text quote (exact + optional prefix/suffix) inside the active Contract Package. "
+                "Returns status exact|ambiguous|unresolved with page/char/bbox hits. "
+                "Does not write marks into the source file. " + _SCOPE_NOTE
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "exact": {
+                        "type": "string",
+                        "description": "Exact quote text to find (required).",
+                    },
+                    "prefix": {
+                        "type": "string",
+                        "description": "Optional preceding context to disambiguate.",
+                    },
+                    "suffix": {
+                        "type": "string",
+                        "description": "Optional following context to disambiguate.",
+                    },
+                    "page": {
+                        "type": ["integer", "null"],
+                        "description": "Optional 1-based page filter.",
+                        "minimum": 1,
+                    },
+                    "clause_key": {
+                        "type": ["string", "null"],
+                        "description": "Optional clause key to restrict search.",
+                    },
+                },
+                "required": ["exact"],
                 "additionalProperties": False,
             },
         },

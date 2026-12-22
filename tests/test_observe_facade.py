@@ -195,6 +195,77 @@ def test_settings_provider_group_create_and_delete(tmp_path: Path) -> None:
     assert all(p["name"] != "deepseek" for p in deleted.get("providers") or [])
 
 
+def test_settings_chinese_provider_in_profile_options(tmp_path: Path) -> None:
+    """CJK provider ids save and appear as @provider::model in the left dropdown."""
+    out = tmp_path / "output"
+    out.mkdir()
+    created = update_ui_settings(
+        out,
+        models_enabled=True,
+        provider_groups=[
+            {
+                "id": "阿里百炼",
+                "api_key": "sk-dash-xxxx",
+                "use_api_key": True,
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "override_base_url": True,
+                "models": [{"name": "qwen3.5-27b", "enabled": True}],
+            }
+        ],
+    )
+    assert created["ok"] is True
+    assert any(g["id"] == "阿里百炼" for g in created["provider_groups"])
+    opts = created.get("profile_options") or []
+    ui_opt = next((o for o in opts if o.get("name") == "@阿里百炼::qwen3.5-27b"), None)
+    assert ui_opt is not None
+    assert ui_opt["group"] == "阿里百炼"
+    assert "qwen3.5-27b" in ui_opt["label"]
+
+    selected = update_ui_settings(out, profile="@阿里百炼::qwen3.5-27b")
+    assert selected["ok"] is True
+    assert selected["profile"] == "@阿里百炼::qwen3.5-27b"
+    assert selected["models_enabled"] is True
+
+
+def test_profile_options_mirror_provider_group_models(tmp_path: Path) -> None:
+    """Left dropdown lists every enabled model from right-side provider groups."""
+    out = tmp_path / "output"
+    out.mkdir()
+    # Seed store first, then replace groups with ollama + custom provider.
+    update_ui_settings(out, models_enabled=True)
+    result = update_ui_settings(
+        out,
+        models_enabled=True,
+        provider_groups=[
+            {
+                "id": "ollama",
+                "models": [
+                    {"name": "llama3.2:latest", "enabled": True},
+                    {"name": "qwen3:4b", "enabled": True},
+                ],
+            },
+            {
+                "id": "alibailian",
+                "api_key": "sk-x",
+                "use_api_key": True,
+                "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+                "override_base_url": True,
+                "models": [{"name": "qwen3.5-27b", "enabled": True}],
+            },
+        ],
+    )
+    assert result["ok"] is True
+    opts = [o for o in (result.get("profile_options") or []) if o.get("name")]
+    groups = {o["group"] for o in opts}
+    assert "ollama" in groups
+    assert "alibailian" in groups
+    assert any(o["name"] == "@alibailian::qwen3.5-27b" for o in opts)
+    # Matching TOML profiles keep their names for known provider+model pairs.
+    names = {o["name"] for o in opts}
+    assert "ollama" in names or any("llama3.2" in o.get("label", "") for o in opts)
+    assert "qwen" in names or any("qwen3:4b" in o.get("label", "") for o in opts)
+
+
 def test_settings_migrate_v3_urls_to_groups(tmp_path: Path) -> None:
     out = tmp_path / "output"
     out.mkdir()

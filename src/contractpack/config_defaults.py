@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-CONFIG_SCHEMA_VER = "cfg/1.1"
+CONFIG_SCHEMA_VER = "cfg/1.2"
 
 DEFAULT_CONFIG: dict[str, Any] = {
     "engine": {
@@ -20,6 +20,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "ocr_engine": "auto",
         "ocr_lang": "chi_sim+eng",
         "ocr_dpi": 200,
+        "pdf_geometry": "auto",
     },
     "parse": {
         "stages": ["S0", "S1", "S2", "S3", "S4", "S5", "S6"],

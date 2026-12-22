@@ -78,6 +78,16 @@
         "after": { "type": ["string", "number", "null"] }
       }
     },
+    "textQuote": {
+      "type": "object",
+      "required": ["exact"],
+      "additionalProperties": false,
+      "properties": {
+        "exact": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "prefix": { "type": "string", "maxLength": 40 },
+        "suffix": { "type": "string", "maxLength": 40 }
+      }
+    },
     "span": {
       "type": "object",
       "required": ["page", "char"],
@@ -85,7 +95,12 @@
       "properties": {
         "page": { "type": "integer", "minimum": 1 },
         "char": { "$ref": "#/$defs/charSpan" },
-        "bbox": { "$ref": "#/$defs/bbox" }
+        "bbox": { "$ref": "#/$defs/bbox" },
+        "coord_space": {
+          "type": "string",
+          "enum": ["pdf_user_space", "package"]
+        },
+        "quote": { "$ref": "#/$defs/textQuote" }
       }
     },
     "pageStatus": {

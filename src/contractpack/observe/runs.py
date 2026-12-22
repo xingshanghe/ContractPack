@@ -128,7 +128,7 @@ def run_rel_aliases(rel: str) -> list[str]:
 
 
 def enrich_runs_from_history(runs: list[dict[str, Any]], history: RunHistoryStore | None) -> None:
-    """Prefer history filename / created_at when the SQLite row matches ``out_rel``."""
+    """Prefer history filename / created_at / profile when the SQLite row matches ``out_rel``."""
     if history is None or not runs:
         return
     by_rel: dict[str, Any] = {}
@@ -156,6 +156,10 @@ def enrich_runs_from_history(runs: list[dict[str, Any]], history: RunHistoryStor
             entry["created_at"] = row.created_at
         if row.source_path and not entry.get("source"):
             entry["source"] = row.source_path
+        # Surface the engine used for this run so the dashboard can select it
+        # while viewing (read-only); empty string = rules-only.
+        entry["profile"] = (row.profile or "") if row.profile is not None else ""
+        entry["models_enabled"] = bool(row.models_enabled)
 
 
 def discover_runs(

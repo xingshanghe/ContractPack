@@ -21,6 +21,8 @@ def test_s0_s2_no_model_matches_w1_baseline(tmp_path: Path) -> None:
         eng.settings = replace(
             eng.settings,
             parse=replace(eng.settings.parse, stages=("S0", "S1", "S2")),
+            # Geometry enrich changes block bbox / warnings; keep baseline hash stable.
+            route=replace(eng.settings.route, pdf_geometry="off"),
         )
         parsed = eng.parse(FIXTURES / name)
         pkg = eng.package(parsed)

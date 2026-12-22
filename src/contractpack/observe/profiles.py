@@ -9,7 +9,11 @@ from typing import Any
 from urllib.parse import urlparse
 
 _URL_RE = re.compile(r"^https?://[^\s]+$", re.IGNORECASE)
-_PROVIDER_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
+# Unicode letters/digits (incl. Chinese) plus _ - ; no '.' (breaks dotted --set paths).
+_PROVIDER_NAME_RE = re.compile(r"[\w-]{1,64}", re.UNICODE)
+# UI-only engine selection: "@阿里百炼" or "@alibailian::qwen3.5-27b".
+_UI_PROVIDER_PROFILE_PREFIX = "@"
+_UI_PROVIDER_MODEL_SEP = "::"
 # Block cloud metadata / link-local SSRF targets while allowing remote APIs.
 _BLOCKED_HOSTS = frozenset(
     {
@@ -18,6 +22,95 @@ _BLOCKED_HOSTS = frozenset(
         "instance-data",
     }
 )
+
+
+def is_valid_provider_name(name: str) -> bool:
+    """True when ``name`` is a safe provider / group id (ASCII or CJK, etc.)."""
+    text = (name or "").strip()
+    return bool(text) and _PROVIDER_NAME_RE.fullmatch(text) is not None
+
+
+def ui_provider_profile(provider_id: str, model: str | None = None) -> str:
+    """Build the synthetic profile value for a UI provider group / model."""
+    base = f"{_UI_PROVIDER_PROFILE_PREFIX}{provider_id}"
+    model_text = (model or "").strip()
+    if model_text:
+        return f"{base}{_UI_PROVIDER_MODEL_SEP}{model_text}"
+    return base
+
+
+def parse_ui_provider_profile(profile: str | None) -> str | None:
+    """Return provider id when ``profile`` is ``@<provider>`` or ``@<provider>::<model>``."""
+    text = (profile or "").strip()
+    if not text.startswith(_UI_PROVIDER_PROFILE_PREFIX):
+        return None
+    body = text[len(_UI_PROVIDER_PROFILE_PREFIX) :].strip()
+    provider_id = body.split(_UI_PROVIDER_MODEL_SEP, 1)[0].strip()
+    return provider_id if is_valid_provider_name(provider_id) else None
+
+
+def parse_ui_provider_model(profile: str | None) -> str | None:
+    """Return pinned model when ``profile`` is ``@<provider>::<model>``."""
+    text = (profile or "").strip()
+    if not text.startswith(_UI_PROVIDER_PROFILE_PREFIX):
+        return None
+    body = text[len(_UI_PROVIDER_PROFILE_PREFIX) :].strip()
+    if _UI_PROVIDER_MODEL_SEP not in body:
+        return None
+    model = body.split(_UI_PROVIDER_MODEL_SEP, 1)[1].strip()
+    if not model or len(model) > 200:
+        return None
+    return model
+
+
+def is_selectable_profile(profile: str, *, known: list[str] | set[str]) -> bool:
+    """True for a TOML profile name or a ``@provider`` UI engine selection."""
+    text = (profile or "").strip()
+    if not text:
+        return False
+    if text in known:
+        return True
+    return parse_ui_provider_profile(text) is not None
+
+
+def resolve_runtime_profile(profile: str | None) -> tuple[str | None, str | None]:
+    """Map UI profile to ``(toml_profile, active_ui_provider)``.
+
+    ``@阿里百炼`` / ``@alibailian::qwen3.5-27b`` → first TOML profile + provider id.
+    Plain TOML names pass through unchanged.
+    """
+    ui_prov = parse_ui_provider_profile(profile)
+    if ui_prov is not None:
+        known = discover_profiles()
+        return (known[0] if known else None), ui_prov
+    text = (profile or "").strip()
+    return (text or None), None
+
+
+def profile_alias_rows(profile_name: str | None) -> list[dict[str, str]]:
+    """All alias rows from a profile TOML (no model-name dedupe).
+
+    ``profile_catalog`` collapses aliases that share a model id for UI display;
+    pack-time remaps need every alias key (``small``, ``mid``, …).
+    """
+    data = load_profile_toml(profile_name) if profile_name else {}
+    aliases = (data.get("models") or {}).get("aliases") or {}
+    rows: list[dict[str, str]] = []
+    for alias_name, alias in aliases.items():
+        if not isinstance(alias, dict):
+            continue
+        name = str(alias_name).strip()
+        if not name:
+            continue
+        rows.append(
+            {
+                "alias": name,
+                "model": str(alias.get("model") or "").strip(),
+                "provider": str(alias.get("provider") or "").strip(),
+                "model_ver": str(alias.get("model_ver") or alias.get("model") or "").strip(),
+            }
+        )
+    return rows
 
 
 def profile_search_roots() -> list[Path]:
@@ -198,7 +291,7 @@ def normalize_provider_group(
     if not isinstance(raw, dict):
         return None
     group_id = str(raw.get("id") or raw.get("name") or "").strip()
-    if not group_id or not _PROVIDER_NAME_RE.fullmatch(group_id):
+    if not is_valid_provider_name(group_id):
         return None
 
     override = bool(raw.get("override_base_url", False))

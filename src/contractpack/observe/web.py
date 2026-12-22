@@ -24,10 +24,14 @@ from contractpack.observe import facade as obs_facade
 from contractpack.observe.history import RunHistoryStore, default_history_path
 from contractpack.observe.profiles import (
     discover_profiles,
+    is_valid_provider_name,
     mask_api_key,
+    parse_ui_provider_model,
+    profile_alias_rows,
     profile_catalog,
     provider_urls_from_groups,
     providers_view,
+    resolve_runtime_profile,
 )
 from contractpack.observe.run_layout import make_run_out_rel, safe_stem
 from contractpack.observe.runs import (
@@ -117,35 +121,82 @@ def build_job_config_sets(
     groups: list[dict[str, Any]],
     *,
     catalog: dict[str, Any] | None = None,
+    active_provider: str | None = None,
+    active_model: str | None = None,
 ) -> tuple[list[str], dict[str, str]]:
     """Build ``--set`` overrides and in-memory API keys from provider groups.
 
     Returns ``(sets, provider_api_keys)``. Keys are passed to ``run_to_dir`` via
     ``provider_api_keys`` (never written into process ``os.environ``).
     Enabled models map onto profile aliases for the provider **by list index**.
+
+    When ``active_provider`` is set (UI ``@provider`` / ``@provider::model``),
+    all aliases are remapped onto that provider so custom BYO engines run.
+    ``active_model`` pins every alias to that single model when provided.
     """
     sets: list[str] = ["parse.models=auto"]
     api_keys: dict[str, str] = {}
     cat = catalog or profile_catalog(None)
     selected = cat.get("selected") or {}
-    alias_rows = list(selected.get("models") or [])
-    # Fall back to all profiles if selected has no models.
+    selected_name = str(selected.get("name") or "").strip() or None
+    # Full alias list from TOML (catalog.models dedupes by model name — misses mid==small).
+    alias_rows = profile_alias_rows(selected_name)
     if not alias_rows:
         for prof in cat.get("profiles") or []:
-            alias_rows.extend(prof.get("models") or [])
+            alias_rows.extend(profile_alias_rows(str(prof.get("name") or "") or None))
+            if alias_rows:
+                break
+    # UI-catalog rows still used for non-active provider→alias matching fallback.
+    catalog_alias_rows = list(selected.get("models") or [])
+    if not catalog_alias_rows:
+        for prof in cat.get("profiles") or []:
+            catalog_alias_rows.extend(prof.get("models") or [])
 
+    catalog_providers: set[str] = set()
+    for prof in cat.get("profiles") or []:
+        for prov in prof.get("providers") or []:
+            name = str(prov.get("name") or "").strip()
+            if name:
+                catalog_providers.add(name)
+    # Always treat ollama as known (seeded even without TOML).
+    catalog_providers.add("ollama")
+
+    active = (active_provider or "").strip() or None
+    if active and not is_valid_provider_name(active):
+        active = None
+
+    all_aliases: list[str] = []
+    seen_alias: set[str] = set()
+    for row in alias_rows:
+        a = str(row.get("alias") or "").strip()
+        if not a or a in seen_alias:
+            continue
+        seen_alias.add(a)
+        all_aliases.append(a)
+
+    active_group: dict[str, Any] | None = None
     for group in groups:
         prov_id = str(group.get("id") or "").strip()
-        if not prov_id or not re.fullmatch(r"[A-Za-z0-9_.-]+", prov_id):
+        if not is_valid_provider_name(prov_id):
             continue
-        if group.get("override_base_url"):
+        is_active = active is not None and prov_id == active
+        if is_active:
+            active_group = group
+        url = str(group.get("base_url") or "").strip() if group.get("override_base_url") else ""
+        if is_active and not url:
             url = str(group.get("base_url") or "").strip()
-            if url:
-                sets.append(f"models.providers.{prov_id}.base_url={url}")
+        if prov_id not in catalog_providers and (url or is_active):
+            # Register BYO OpenAI-compatible provider so --set / api_key inject work.
+            sets.append(f"models.providers.{prov_id}.type=openai_compat")
+        if url:
+            sets.append(f"models.providers.{prov_id}.base_url={url}")
         if group.get("use_api_key"):
             key = str(group.get("api_key") or "").strip()
             if key:
                 api_keys[prov_id] = key
+        # When a UI @provider is active, only that group remaps aliases (final pass).
+        if active is not None:
+            continue
         enabled = [
             str(m.get("name") or "").strip()
             for m in (group.get("models") or [])
@@ -153,12 +204,12 @@ def build_job_config_sets(
         ]
         if not enabled:
             continue
+        match_rows = alias_rows or catalog_alias_rows
         aliases = [
             str(row.get("alias") or "").strip()
-            for row in alias_rows
+            for row in match_rows
             if str(row.get("provider") or "") == prov_id and str(row.get("alias") or "").strip()
         ]
-        # Dedupe preserving order.
         seen: set[str] = set()
         ordered_aliases: list[str] = []
         for a in aliases:
@@ -169,8 +220,27 @@ def build_job_config_sets(
         for idx, alias in enumerate(ordered_aliases):
             model_name = enabled[min(idx, len(enabled) - 1)]
             sets.append(f"models.aliases.{alias}.model={model_name}")
-            # Bump model_ver so cache identity follows the UI override.
             sets.append(f"models.aliases.{alias}.model_ver={model_name}@ui")
+
+    if active and active_group is not None and all_aliases:
+        pinned = (active_model or "").strip()
+        enabled = (
+            [pinned]
+            if pinned
+            else [
+                str(m.get("name") or "").strip()
+                for m in (active_group.get("models") or [])
+                if isinstance(m, dict)
+                and m.get("enabled", True)
+                and str(m.get("name") or "").strip()
+            ]
+        )
+        if enabled:
+            for idx, alias in enumerate(all_aliases):
+                model_name = enabled[min(idx, len(enabled) - 1)]
+                sets.append(f"models.aliases.{alias}.provider={active}")
+                sets.append(f"models.aliases.{alias}.model={model_name}")
+                sets.append(f"models.aliases.{alias}.model_ver={model_name}@ui")
     return sets, api_keys
 
 
@@ -234,7 +304,8 @@ class ObserveSession:
             jobs = [self._job_dict(j) for j in self.jobs]
             queued = sum(1 for j in self.jobs if j.status == "queued")
             running = sum(1 for j in self.jobs if j.status == "running")
-            catalog = profile_catalog(self.profile)
+            toml_profile, _active = resolve_runtime_profile(self.profile)
+            catalog = profile_catalog(toml_profile)
             providers = providers_view(
                 catalog,
                 provider_urls=self.provider_urls,
@@ -244,7 +315,9 @@ class ObserveSession:
             return {
                 "ok": True,
                 "profiles": discover_profiles() + [""],
-                "profile_options": build_profile_options(catalog),
+                "profile_options": build_profile_options(
+                    catalog, provider_groups=self.provider_groups
+                ),
                 "profile": self.profile or "",
                 "models_enabled": self.models_enabled,
                 "models": (selected or {}).get("models") or [],
@@ -460,6 +533,8 @@ class ObserveSession:
         # Snapshot was taken at enqueue time — do not re-read session settings here.
         sets: list[str] | None = None
         provider_api_keys: dict[str, str] | None = None
+        toml_profile, active_provider = resolve_runtime_profile(job.profile)
+        active_model = parse_ui_provider_model(job.profile)
         if job.models_enabled:
             groups = [dict(g) for g in (job.provider_groups or [])]
             # Legacy / session provider_urls still force base_url overrides.
@@ -484,7 +559,9 @@ class ObserveSession:
                     )
             sets, provider_api_keys = build_job_config_sets(
                 groups,
-                catalog=profile_catalog(job.profile),
+                catalog=profile_catalog(toml_profile),
+                active_provider=active_provider,
+                active_model=active_model,
             )
         no_model = not job.models_enabled
         history = self.history
@@ -504,7 +581,7 @@ class ObserveSession:
         try:
             kwargs: dict[str, Any] = {
                 "units": True,
-                "profile": job.profile,
+                "profile": toml_profile,
                 "sets": sets,
                 "no_model": no_model,
             }

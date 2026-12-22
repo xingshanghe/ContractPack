@@ -66,6 +66,10 @@
     #profileSelect .cp-select-menu {
       min-width: max(100%, 14rem); width: max-content; max-width: min(28rem, 70vw);
     }
+    .cp-select.is-disabled { opacity: .45; pointer-events: none; }
+    .cp-select.is-disabled .cp-select-trigger {
+      cursor: not-allowed; color: var(--muted);
+    }
     .file-chip-wrap { position: relative; flex-shrink: 0; }
     .file-slot {
       width: 11rem; min-width: 11rem; max-width: 11rem; height: 1.7rem;
@@ -383,13 +387,20 @@
       padding: .22rem .45rem; font-size: 11px; white-space: nowrap;
     }
     .settings-panel .group-actions {
-      display: flex; justify-content: flex-end; gap: .35rem; margin-top: .15rem;
+      display: flex; justify-content: flex-end; align-items: center; gap: .35rem; margin-top: .15rem;
+      flex-wrap: wrap;
     }
     .settings-panel .group-actions .danger {
       color: #fda4af; border-color: rgba(244, 63, 94, .35);
     }
     .settings-panel .group-actions .danger:hover {
       background: rgba(244, 63, 94, .12); border-color: rgba(244, 63, 94, .55);
+    }
+    .settings-panel .group-actions .confirm-msg {
+      flex: 1; min-width: 0; font-size: 11px; color: var(--muted); text-align: left;
+    }
+    .settings-panel .group-actions.is-confirming .danger {
+      background: rgba(244, 63, 94, .16);
     }
     .settings-panel .add-group-btn {
       width: 100%; justify-content: center; padding: .4rem .55rem; font-size: 12px;
@@ -790,6 +801,7 @@ const state = {
   playing: false, live: false, selectedSpan: null, kind: 'clauses',
   listItems: [], previewText: '', raf: null, lastTs: 0, pollTimer: null,
   files: [], runSourceName: '', settings: null, packing: false, suppressRunChange: false,
+  runsMeta: {}, // rel → { profile, models_enabled, source_name } from /api/runs
   lang: 'zh',
   relView: 'list', relGraph: null, selectedRelIdx: -1,
   selectedListKey: '',
@@ -816,6 +828,7 @@ function createSelect(root, opts){
   let onChange = opts && opts.onChange ? opts.onChange : null;
   const searchable = !!(opts && opts.searchable);
   let filter = '';
+  let disabled = !!(opts && opts.disabled);
   root.classList.add('cp-select');
   root.innerHTML = `
     <button type="button" class="cp-select-trigger" aria-haspopup="listbox" aria-expanded="false">
@@ -831,6 +844,12 @@ function createSelect(root, opts){
   const menu = root.querySelector('.cp-select-menu');
   const optionsEl = root.querySelector('.cp-select-options');
   const searchInput = root.querySelector('.cp-select-search');
+  function applyDisabled(){
+    root.classList.toggle('is-disabled', disabled);
+    trigger.disabled = disabled;
+    trigger.setAttribute('aria-disabled', disabled ? 'true' : 'false');
+    if(disabled) close();
+  }
   function optionMeta(o){
     const title = (o && (o.title != null ? o.title : o.label)) || '';
     const subtitle = (o && o.subtitle) || '';
@@ -917,6 +936,7 @@ function createSelect(root, opts){
     }
   }
   function open(){
+    if(disabled) return;
     document.querySelectorAll('.cp-select.open').forEach((el) => {
       if(el !== root){
         if(el._cp && typeof el._cp.close === 'function') el._cp.close();
@@ -939,8 +959,15 @@ function createSelect(root, opts){
     render();
     if(!silent && onChange) onChange(value);
   }
+  function setDisabled(next){
+    const want = !!next;
+    if(want === disabled) return;
+    disabled = want;
+    applyDisabled();
+  }
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
+    if(disabled) return;
     if(root.classList.contains('open')) close();
     else open();
   });
@@ -966,10 +993,18 @@ function createSelect(root, opts){
       renderOptions();
     });
   }
+  function syncOptionsCache(){
+    root._cpOptions = options.slice();
+  }
   render();
+  applyDisabled();
+  syncOptionsCache();
   const api = {
     get value(){ return value; },
     set value(v){ setValue(v, true); },
+    get disabled(){ return disabled; },
+    set disabled(v){ setDisabled(v); },
+    setDisabled,
     setOptions(next, keepValue){
       const incoming = next || [];
       const same = options.length === incoming.length && options.every((o, i) => {
@@ -985,6 +1020,7 @@ function createSelect(root, opts){
       if(!keepValue || !options.some((o) => String(o.value) === String(value))){
         value = options[0] ? String(options[0].value) : '';
       }
+      syncOptionsCache();
       if(!same || value !== prev) render();
     },
     onChange(fn){ onChange = fn; },
@@ -1029,13 +1065,15 @@ const I18N = {
     providerModels: '模型',
     providerApiKey: 'API Key',
     providerBaseUrl: 'Base URL',
-    enterProviderName: '如 ollama / openai',
+    enterProviderName: '如 ollama / 阿里百炼',
     enterModelName: '输入模型名称',
     addModel: '添加',
     addGroup: '添加分组',
     saveGroup: '保存',
     cancelAddModel: '取消',
     deleteGroup: '删除',
+    confirmDeleteGroup: '确认删除该分组？',
+    confirmDelete: '确认删除',
     modelsCount: '{n} 个模型',
     noModelsYet: '暂无模型',
     defaultProfile: '强制仅规则',
@@ -1084,13 +1122,15 @@ const I18N = {
     providerModels: 'Models',
     providerApiKey: 'API Key',
     providerBaseUrl: 'Base URL',
-    enterProviderName: 'e.g. ollama / openai',
+    enterProviderName: 'e.g. ollama / 阿里百炼',
     enterModelName: 'Enter model name',
     addModel: 'Add',
     addGroup: 'Add group',
     saveGroup: 'Save',
     cancelAddModel: 'Cancel',
     deleteGroup: 'Delete',
+    confirmDeleteGroup: 'Delete this group?',
+    confirmDelete: 'Confirm delete',
     modelsCount: '{n} models',
     noModelsYet: 'No models yet',
     defaultProfile: 'Force rules-only',
@@ -1275,7 +1315,51 @@ function syncPackButton(){
   const btn = $('btnPack');
   if(!btn) return;
   // Parse only after a new upload is staged (new create); viewing a run is read-only.
-  btn.disabled = !state.files.length || !!state.packing;
+  const disabled = !state.files.length || !!state.packing;
+  btn.disabled = disabled;
+  // Model dropdown stays in lockstep with Parse (only choosable when packing is possible).
+  const profile = sel('profile');
+  if(profile && typeof profile.setDisabled === 'function') profile.setDisabled(disabled);
+  else if(profile) profile.disabled = disabled;
+  // Staging files → show settings profile; viewing a run → show that run's engine.
+  // soft: skip if the (create-mode) menu is open during a live poll.
+  syncProfileDisplay({soft: true});
+}
+/** Profile shown in the header: settings when creating, run's recorded profile when viewing. */
+function resolveDisplayedProfile(settings){
+  const s = settings || state.settings;
+  if(state.files.length) return (s && s.profile) || '';
+  const rel = (sel('run') && sel('run').value) || '';
+  const meta = rel ? (state.runsMeta || {})[rel] : null;
+  if(meta && Object.prototype.hasOwnProperty.call(meta, 'profile')){
+    return meta.profile == null ? '' : String(meta.profile);
+  }
+  return (s && s.profile) || '';
+}
+function ensureProfileOption(profileApi, value){
+  if(!profileApi || value == null) return;
+  const v = String(value);
+  const opts = (profileApi.el && profileApi.el._cpOptions) || [];
+  if(opts.some((o) => String(o.value) === v)) return;
+  // Orphaned historical engine: keep it visible even if removed from settings.
+  const label = v
+    ? (v.startsWith('@') ? v.slice(1).replace('::', ' · ') : v)
+    : t('defaultProfile');
+  const next = opts.slice();
+  const emptyIdx = next.findIndex((o) => !o.value);
+  const row = {value: v, label, group: v.startsWith('@') ? v.slice(1).split('::')[0] : (v || '')};
+  if(emptyIdx >= 0) next.splice(emptyIdx, 0, row);
+  else next.push(row);
+  profileApi.setOptions(next, true);
+}
+function syncProfileDisplay(opts){
+  const soft = !!(opts && opts.soft);
+  const profile = sel('profile');
+  if(!profile) return;
+  if(soft && profile.el && profile.el.classList.contains('open')) return;
+  const desired = resolveDisplayedProfile(state.settings);
+  ensureProfileOption(profile, desired);
+  if(String(profile.value) !== String(desired)) profile.value = desired;
 }
 function clearSelectedFiles(){
   state.files = [];
@@ -1327,6 +1411,7 @@ function initSelects(){
   selects.profile = createSelect($('profileSelect'), {
     options: [{value:'', label:'—'}],
     value: '',
+    disabled: true, // match initial Parse button (enabled only when files are staged)
   });
   selects.speed = createSelect($('speed'), {
     options: [
@@ -2779,14 +2864,26 @@ function applySettingsToForm(settings, opts){
   if(!empty.length) empty.push({value: '', label: t('defaultProfile'), group: ''});
   else empty.forEach((o) => { o.label = t('defaultProfile'); o.group = ''; });
   options = rest.concat(empty);
-  const desiredProfile = settings.profile || '';
+  const desiredProfile = resolveDisplayedProfile(settings);
+  // Keep a historical engine visible even if it was removed from settings.
+  if(desiredProfile && !options.some((o) => String(o.value) === String(desiredProfile))){
+    const label = desiredProfile.startsWith('@')
+      ? desiredProfile.slice(1).replace('::', ' · ')
+      : desiredProfile;
+    const group = desiredProfile.startsWith('@')
+      ? desiredProfile.slice(1).split('::')[0]
+      : desiredProfile;
+    const emptyIdx = options.findIndex((o) => !o.value);
+    const row = {value: desiredProfile, label, group};
+    if(emptyIdx >= 0) options = options.slice(0, emptyIdx).concat([row], options.slice(emptyIdx));
+    else options = options.concat([row]);
+  }
   // Soft refresh: do not clobber an open profile menu.
   if(!(soft && profile && profile.el && profile.el.classList.contains('open'))){
     if(profile){
       profile.setOptions(options, true);
-      if(options.some((o) => String(o.value) === String(desiredProfile))){
-        profile.value = desiredProfile;
-      }
+      // Viewing a run shows that run's engine; staging files uses settings.
+      if(String(profile.value) !== String(desiredProfile)) profile.value = desiredProfile;
     }
   }
   const providersSkipped = renderProviders(settings, {soft, skipIfUnchanged: soft && fp === state.fp.settings});
@@ -2875,9 +2972,25 @@ function bindProviderCard(card){
       override_base_url: !!value,
     });
   });
-  card.querySelector('[data-action="delete-group"]')?.addEventListener('click', async () => {
-    await saveProviderGroup({id: provider, delete: true});
-  });
+  const actions = card.querySelector('.group-actions');
+  const showDeleteConfirm = () => {
+    if(!actions) return;
+    actions.classList.add('is-confirming');
+    actions.innerHTML = `<span class="confirm-msg">${escapeHtml(t('confirmDeleteGroup'))}</span>`
+      + `<button type="button" data-action="cancel-delete">${escapeHtml(t('cancelAddModel'))}</button>`
+      + `<button type="button" class="danger" data-action="confirm-delete">${escapeHtml(t('confirmDelete'))}</button>`;
+    actions.querySelector('[data-action="cancel-delete"]')?.addEventListener('click', showDeleteButton);
+    actions.querySelector('[data-action="confirm-delete"]')?.addEventListener('click', async () => {
+      await saveProviderGroup({id: provider, delete: true});
+    });
+  };
+  const showDeleteButton = () => {
+    if(!actions) return;
+    actions.classList.remove('is-confirming');
+    actions.innerHTML = `<button type="button" class="danger" data-action="delete-group">${escapeHtml(t('deleteGroup'))}</button>`;
+    actions.querySelector('[data-action="delete-group"]')?.addEventListener('click', showDeleteConfirm);
+  };
+  showDeleteButton();
 }
 
 function bindDraftGroupCard(card, root){
@@ -2895,7 +3008,7 @@ function bindDraftGroupCard(card, root){
       card.querySelector('input[data-field="provider_id"]')?.focus();
       return;
     }
-    if(!/^[A-Za-z0-9_.-]+$/.test(id)){
+    if(!/^[\w-]{1,64}$/u.test(id)){
       if(typeof showToast === 'function') showToast(t('enterProviderName'), 'bad');
       return;
     }
@@ -3072,6 +3185,8 @@ function mapRunOption(r){
     title,
     subtitle,
     sourceName: title,
+    profile: Object.prototype.hasOwnProperty.call(r || {}, 'profile') ? (r.profile == null ? '' : String(r.profile)) : null,
+    modelsEnabled: !!(r && r.models_enabled),
     searchText: [title, subtitle, rel, r.source || '', r.package_id || ''].filter(Boolean).join(' '),
   };
 }
@@ -3097,8 +3212,22 @@ async function refreshRuns(preferredRel, opts){
   const optsList = (data.runs || []).filter((r) => (r.rel || '') !== '');
   optsList.sort((a, b) => String(a.created_at || a.rel || '').localeCompare(String(b.created_at || b.rel || '')));
   const mapped = optsList.map(mapRunOption);
+  const meta = {};
+  for(const r of optsList){
+    const rel = (r.rel || '').trim();
+    if(!rel) continue;
+    const row = {source_name: r.source_name || r.label || ''};
+    if(Object.prototype.hasOwnProperty.call(r, 'profile')){
+      row.profile = r.profile == null ? '' : String(r.profile);
+    }
+    if(Object.prototype.hasOwnProperty.call(r, 'models_enabled')){
+      row.models_enabled = !!r.models_enabled;
+    }
+    meta[rel] = row;
+  }
+  state.runsMeta = meta;
   const rels = new Set(mapped.map((o) => o.value));
-  const runsFp = JSON.stringify(mapped.map((o) => [o.value, o.title, o.subtitle]));
+  const runsFp = JSON.stringify(mapped.map((o) => [o.value, o.title, o.subtitle, o.profile]));
 
   const currentValue = (run && run.value) || '';
   let cur = '';
@@ -3158,6 +3287,8 @@ async function refreshRuns(preferredRel, opts){
   state.suppressRunChange = false;
   // Keep the left chip aligned with the viewed run's source (unless a new upload is staged).
   if(!state.files.length) setRunSourceFromRel(cur);
+  // Reflect the viewed run's recorded model/engine (disabled while viewing).
+  syncProfileDisplay({soft});
   return cur;
 }
 

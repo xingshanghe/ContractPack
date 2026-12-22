@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from contractpack.anchors.pdf_geometry import should_enrich_pdf_geometry
+from contractpack.anchors.quote import ANCHOR_VER
 from contractpack.artifacts import load_package, package_diff, write_run_artifacts
 from contractpack.config import (
     Config,
@@ -251,6 +253,17 @@ class Engine:
             ocr_dpi=self.settings.route.ocr_dpi,
             ocr_engine=self.settings.route.ocr_engine,
         )
+        geo_warnings: list[str] = []
+        geometry_ran = False
+        if should_enrich_pdf_geometry(self.settings.route.pdf_geometry):
+            from contractpack.anchors.pdf_geometry import enrich_blocks_with_pdf_bbox
+
+            # Enrich-only: never replaces extracted text / char spans.
+            if (ing.suffix or "").lower() == ".pdf" or (
+                route.adapter_chain and route.adapter_chain[0] in {"pdf_text", "pdf_render"}
+            ):
+                blocks, geo_warnings = enrich_blocks_with_pdf_bbox(ing.blob, blocks)
+                geometry_ran = True
         self._emit(
             "stage_finished",
             run_id=run_id,
@@ -282,7 +295,7 @@ class Engine:
         stages = set(self.settings.parse.stages)
         clauses = []
         tables = []
-        warnings: list[str] = list(parse_warnings)
+        warnings: list[str] = list(parse_warnings) + list(geo_warnings)
         if any(p.reason_code == "ocr_not_executed" for p in pages):
             if "ocr_not_executed" not in warnings:
                 warnings.append("ocr_not_executed")
@@ -290,6 +303,8 @@ class Engine:
         for w in route.expected_warnings or []:
             if w not in warnings:
                 warnings.append(w)
+        if geometry_ran or "S3" in stages:
+            versions["anchor"] = ANCHOR_VER
         if "S3" in stages:
             versions["structure"] = STRUCTURE_VER_S3
             if mode == "on":

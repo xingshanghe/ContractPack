@@ -11,6 +11,7 @@ from typing import Any
 
 from contractpack.config import ParseSettings
 from contractpack.hashing import sha256_hex
+from contractpack.anchors.quote import enrich_span
 from contractpack.models.types import Block, Clause
 from contractpack.rules.numbering import match_number, score_heading
 
@@ -39,7 +40,7 @@ def _block_span(block: Block) -> dict[str, Any]:
     span: dict[str, Any] = {"page": block.page, "char": block.char_span or [0, len(block.text)]}
     if block.bbox is not None:
         span["bbox"] = list(block.bbox)
-    return span
+    return enrich_span(span, text=block.text or "")
 
 
 def _strong_soft_heading(block: Block, numbering: dict[str, Any]) -> bool:

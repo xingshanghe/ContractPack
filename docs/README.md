@@ -18,6 +18,7 @@
 | [contracts/llm-tools.md](./contracts/llm-tools.md) | OpenAI function-calling + MCP 工具面 |
 | [contracts/observe-surface.md](./contracts/observe-surface.md) | Observe UI ↔ HTTP ↔ CLI ↔ Python |
 | [contracts/agent-consumer-guide.md](./contracts/agent-consumer-guide.md) | 下游智能体如何消费 Contract Package |
+| [contracts/anchors.md](./contracts/anchors.md) | 文件坐标系锚定 / TextQuote / locate_anchor |
 | [contracts/ids-and-hashing.md](./contracts/ids-and-hashing.md) | ID 与哈希契约 |
 
 ## 设计与架构

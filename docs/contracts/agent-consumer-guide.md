@@ -94,7 +94,7 @@ CLI 跑完后 stdout 只给**摘要**（不是包本体）：
 
 | 字段 | 用途 |
 |---|---|
-| `clauses[]` | 条款树：编号、标题、原文、`spans`（页/字符/bbox）、`type`、`confidence`、`fingerprint` |
+| `clauses[]` | 条款树：编号、标题、原文、`spans`（页/字符/bbox/quote）、`type`、`confidence`、`fingerprint` |
 | `slots[]` | 事实槽位：金额/日期/比例/合同头字段等；`normalized` 供数值比较；`span` 回原文 |
 | `relations[]` | 引用 / 定义 / 优先等边；只描述关系，不判冲突 |
 | `tables[]` | 结构化表格，勿从纯文本重建 |
@@ -108,7 +108,7 @@ CLI 跑完后 stdout 只给**摘要**（不是包本体）：
 | 保证 | 不保证（也不提供） |
 |---|---|
 | 有什么、在哪、有多确定 | 好不好、对不对、差在哪 |
-| 可落回 `page + char + bbox` | 风险分、严重度、修订建议 |
+| 可落回 `page + char + bbox` + `quote`（文件坐标系；详见 [anchors.md](./anchors.md)） | 风险分、严重度、修订建议；不在原文件写批注 |
 | schema 可校验、哈希可复验 | 意见书 / 审查报告 / diff 结论 |
 | 低置信与失败显式记账 | “无差异”“合规通过”之类判断 |
 
@@ -148,8 +148,9 @@ CLI 跑完后 stdout 只给**摘要**（不是包本体）：
 2. verify：schema + package_hash / package_id
 3. 读 ledger + quality.tier → 决定是否强制人工 / 跳过失败页
 4. 按任务投影字段（见下表）
-5. 需要回原文时用 spans / bbox；需要喂模型时用 units
-6. 自己的结论写进自己的产物（finding / opinion / diff），不要回写引擎包
+5. 需要回原文时用 spans / quote / bbox（优先级见 [anchors.md](./anchors.md)）；需要喂模型时用 units
+6. 可用工具 `locate_anchor` 按 exact+前后文在包内重定位（`exact|ambiguous|unresolved`）
+7. 自己的结论写进自己的产物（finding / opinion / diff），不要回写引擎包；原文件高亮由下游渲染
 ```
 
 校验示例：
@@ -231,7 +232,9 @@ slots = content(out_dir, "slots", limit=50)
 **审阅**
 
 ```
-过滤 clauses → 挂 checklist → 用 spans 回原文 → 证据门 → 写出 finding（下游 schema）
+过滤 clauses → 挂 checklist → 用 spans.quote / page+char / bbox 回原文
+  →（可选）locate_anchor 消歧 → 证据门 → 写出 finding（下游 schema）
+  → 下游按文件坐标或 quote 在 PDF/DOCX 上画标记（引擎不写回）
 ```
 
 **比对**
@@ -338,4 +341,5 @@ fingerprint / normalized 仅供匹配与比较辅助，等价与冲突由你或�
 | `docs/小模型解析大文件-详细设计-v1.0.md` | 引擎内单轮/续接边界 |
 | `docs/检索与多视角投影-设计附录-v0.1.md` | 取数投影（仍不做判断） |
 | `docs/contracts/ids-and-hashing.md` | ID 与哈希 |
+| `docs/contracts/anchors.md` | 文件锚定 / quote / bbox / locate_anchor |
 | `docs/archive/合同处理引擎-精简设计-v2.0.md` | 历史：曾含 S7 审阅 / S8 比对（已移出） |

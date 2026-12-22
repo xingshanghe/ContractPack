@@ -234,3 +234,71 @@ def test_provider_groups_key_and_models_passed_to_runner(tmp_path: Path, monkeyp
     assert "models.aliases.small.model=deepseek-chat" in sets
     assert "models.aliases.mid.model=deepseek-reasoner" in sets
     assert captured.get("provider_api_keys") == {"ollama": "sk-test-secret"}
+
+
+def test_build_job_config_sets_chinese_active_provider(monkeypatch) -> None:
+    from contractpack.observe import web as observe_web
+    from contractpack.observe.web import build_job_config_sets
+
+    # Same model id on small+mid (matches shipped ollama/qwen TOMLs); catalog UI
+    # would dedupe to one row — remaps must still cover every alias key.
+    monkeypatch.setattr(
+        observe_web,
+        "profile_alias_rows",
+        lambda _name: [
+            {"alias": "small", "model": "llama3.2:latest", "provider": "ollama"},
+            {"alias": "mid", "model": "llama3.2:latest", "provider": "ollama"},
+        ],
+    )
+    catalog = {
+        "profiles": [
+            {
+                "name": "ollama",
+                # UI-deduped shape: only one row when models collide.
+                "models": [
+                    {"alias": "small", "model": "llama3.2:latest", "provider": "ollama"},
+                ],
+                "providers": [{"name": "ollama", "type": "openai_compat"}],
+            }
+        ],
+        "selected": {
+            "name": "ollama",
+            "models": [
+                {"alias": "small", "model": "llama3.2:latest", "provider": "ollama"},
+            ],
+            "providers": [{"name": "ollama", "type": "openai_compat"}],
+        },
+    }
+    groups = [
+        {
+            "id": "ollama",
+            "api_key": "",
+            "use_api_key": False,
+            "base_url": "http://127.0.0.1:11434/v1",
+            "override_base_url": True,
+            "models": [{"name": "llama3.2:latest", "enabled": True}],
+        },
+        {
+            "id": "阿里百炼",
+            "api_key": "sk-cn-key",
+            "use_api_key": True,
+            "base_url": "https://dashscope.aliyuncs.com/compatible-mode/v1",
+            "override_base_url": True,
+            "models": [{"name": "qwen3.5-27b", "enabled": True}],
+        },
+    ]
+    sets, keys = build_job_config_sets(
+        groups, catalog=catalog, active_provider="阿里百炼"
+    )
+    assert "models.providers.阿里百炼.type=openai_compat" in sets
+    assert (
+        "models.providers.阿里百炼.base_url=https://dashscope.aliyuncs.com/compatible-mode/v1"
+        in sets
+    )
+    # Non-active ollama group must not clobber the active remap.
+    assert not any(s.startswith("models.aliases.") and "llama3.2" in s for s in sets)
+    assert "models.aliases.small.provider=阿里百炼" in sets
+    assert "models.aliases.small.model=qwen3.5-27b" in sets
+    assert "models.aliases.mid.provider=阿里百炼" in sets
+    assert "models.aliases.mid.model=qwen3.5-27b" in sets
+    assert keys == {"阿里百炼": "sk-cn-key"}

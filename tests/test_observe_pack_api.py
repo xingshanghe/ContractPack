@@ -235,6 +235,8 @@ def test_list_runs_history_aliases_dashboard_runs(tmp_path: Path) -> None:
         source_path="/tmp/upload.docx",
         out_root=str(dash.resolve()),
         out_rel="runs/upload_2",
+        profile="@alibailian::qwen3.5-27b",
+        models_enabled=True,
         history_id="hist1",
     )
     hist.finish("hist1", status="done")
@@ -248,6 +250,8 @@ def test_list_runs_history_aliases_dashboard_runs(tmp_path: Path) -> None:
         entry = by_rel["dashboard/runs/upload_2"]
         assert entry["source_name"] == "法务小助手采购合同.docx"
         assert entry["label"] == "法务小助手采购合同.docx"
+        assert entry["profile"] == "@alibailian::qwen3.5-27b"
+        assert entry["models_enabled"] is True
     finally:
         server.shutdown()
         server.server_close()

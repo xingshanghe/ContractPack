@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import sqlite3
 import threading
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 
 from contractpack.observe.history import default_history_path
 from contractpack.observe.profiles import (
+    is_valid_provider_name,
     normalize_provider_group,
     normalize_provider_url,
     profile_catalog,
@@ -19,7 +19,6 @@ from contractpack.observe.profiles import (
     seed_models_for_provider,
 )
 
-_PROVIDER_NAME_RE = re.compile(r"[A-Za-z0-9_.-]+")
 _SETTINGS_VERSION = 4
 
 
@@ -162,7 +161,7 @@ class SettingsStore:
             conn.execute("DELETE FROM provider_groups")
             for idx, group in enumerate(groups):
                 gid = str(group.get("id") or "").strip()
-                if not gid or not _PROVIDER_NAME_RE.fullmatch(gid):
+                if not is_valid_provider_name(gid):
                     continue
                 conn.execute(
                     """

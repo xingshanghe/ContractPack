@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any
 
+from contractpack.anchors.quote import enrich_span
 from contractpack.config import ParseSettings
 from contractpack.hashing import sha256_hex
 from contractpack.models.types import Block, Clause, Table
@@ -54,7 +55,7 @@ def _block_span(block: Block) -> dict[str, Any]:
     span: dict[str, Any] = {"page": block.page, "char": block.char_span or [0, len(block.text)]}
     if block.bbox is not None:
         span["bbox"] = list(block.bbox)
-    return span
+    return enrich_span(span, text=block.text or "")
 
 
 def _rule_decide_heading(
@@ -114,7 +115,10 @@ def _parse_table_block(block: Block, index: int) -> Table:
             if block.bbox is not None:
                 cell["bbox"] = list(block.bbox)
             if block.char_span is not None:
-                cell["spans"] = [{"page": block.page, "char": list(block.char_span)}]
+                cell_span: dict[str, Any] = {"page": block.page, "char": list(block.char_span)}
+                if block.bbox is not None:
+                    cell_span["bbox"] = list(block.bbox)
+                cell["spans"] = [enrich_span(cell_span, text=text)]
             cells.append(cell)
     return Table(
         id=f"t_{index}",
