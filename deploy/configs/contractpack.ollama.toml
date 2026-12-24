@@ -1,0 +1,43 @@
+# Docker profile: Ollama on the host (host.docker.internal:11434).
+
+[parse]
+models = "auto"
+
+[cache]
+enabled = true
+backend = "sqlite"
+dir = "/data/cache"
+
+[models]
+timeout_s = 120.0
+
+[models.providers.ollama]
+type = "openai_compat"
+base_url = "http://host.docker.internal:11434/v1"
+timeout_s = 120.0
+
+[models.aliases.small]
+provider = "ollama"
+model = "llama3.2:latest"
+model_ver = "llama3.2:latest@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+[models.aliases.mid]
+provider = "ollama"
+model = "llama3.2:latest"
+model_ver = "llama3.2:latest@local"
+context_window = 8192
+json_schema = true
+vision = false
+grammar = "json_schema"
+
+[models.tasks.is_heading]
+model = "small"
+budget_out = 120
+
+[models.tasks.extract_slots]
+model = "mid"
+budget_out = 400

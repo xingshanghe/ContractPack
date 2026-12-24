@@ -23,8 +23,11 @@ PORT        ?= 8765
 PROFILE     ?=
 OPEN        ?= 1
 DOC         ?= $(INPUT)/sample.docx
+DEPLOY_HOST ?= 192.168.2.165
+DEPLOY_USER ?= root
+DEPLOY_DIR  ?= /data/assistant/contractpack
 
-.PHONY: help install install-dev workspace-init dashboard ui serve pack run-sample test lint clean
+.PHONY: help install install-dev workspace-init dashboard ui serve pack run-sample test lint clean deploy deploy-config
 
 help:
 	@echo "ContractPack Makefile"
@@ -38,6 +41,8 @@ help:
 	@echo "  make test             run pytest"
 	@echo "  make lint             run ruff check"
 	@echo "  make clean            wipe workspace/output + caches"
+	@echo "  make deploy           build image on 165; API :11001 UI :11002"
+	@echo "  make deploy-config    sync mapped configs and restart UI"
 	@echo ""
 	@echo "Layout:"
 	@echo "  $(INPUT)/   input documents"
@@ -102,3 +107,10 @@ clean:
 	mkdir -p "$(OUTPUT)"
 	touch "$(OUTPUT)/.gitkeep"
 	find . -type d -name '__pycache__' -not -path './.git/*' -prune -exec rm -rf {} +
+
+deploy:
+	DEPLOY_HOST=$(DEPLOY_HOST) DEPLOY_USER=$(DEPLOY_USER) DEPLOY_DIR=$(DEPLOY_DIR) bash scripts/deploy-165.sh
+
+deploy-config:
+	rsync -az deploy/configs/ "$(DEPLOY_USER)@$(DEPLOY_HOST):$(DEPLOY_DIR)/configs/"
+	ssh -o BatchMode=yes "$(DEPLOY_USER)@$(DEPLOY_HOST)" 'cd $(DEPLOY_DIR)/deploy && docker compose restart contractpack'

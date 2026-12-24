@@ -52,12 +52,19 @@ contractpack --version
 1. If `soffice` is on `PATH` (optional on servers/Docker) → convert to DOCX then parse (better quality)
 2. Otherwise silent OLE text fallback → package marked `doc_ole_fallback` (no user-facing error)
 
-Full `.doc` conversion on servers (image with LibreOffice; library still via pip):
+Default Docker image is Alpine and does not include LibreOffice (smaller image).
+Legacy `.doc` uses OLE text fallback. Optional LibreOffice conversion remains a host/package extra.
 
 ```bash
 docker build -t contractpack .
 docker run --rm -v "$PWD:/data" contractpack \
   run /data/contract.doc --out /data/out --no-model
+```
+
+Server deploy on `192.168.2.165` (API `11001`, UI `11002`, configs mapped):
+
+```bash
+make deploy
 ```
 
 Or on Debian/Ubuntu hosts: `apt install libreoffice-writer-nogui`.

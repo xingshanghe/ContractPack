@@ -249,8 +249,10 @@ def _cmd_observe_ui(ns: argparse.Namespace) -> int:
             host=ns.host,
             port=ns.port,
             open_browser=ns.open,
+            api_port=ns.api_port,
+            api_host=ns.api_host,
         )
-    except FileNotFoundError as exc:
+    except (FileNotFoundError, ValueError) as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False), file=sys.stderr)
         return 1
 
@@ -392,7 +394,18 @@ def build_parser() -> argparse.ArgumentParser:
         help="fixed output root (created if missing; Pack writes under out/YYYY-MM-DD/<file>/<task_id>/)",
     )
     p_obs_ui.add_argument("--host", default="127.0.0.1", help="bind host (default 127.0.0.1)")
-    p_obs_ui.add_argument("--port", type=int, default=8765, help="bind port (default 8765)")
+    p_obs_ui.add_argument("--port", type=int, default=8765, help="UI bind port (default 8765)")
+    p_obs_ui.add_argument(
+        "--api-port",
+        type=int,
+        default=None,
+        help="optional separate service/API port (health + /api/* only)",
+    )
+    p_obs_ui.add_argument(
+        "--api-host",
+        default=None,
+        help="bind host for --api-port (default: same as --host)",
+    )
     p_obs_ui.add_argument(
         "--open",
         action=argparse.BooleanOptionalAction,

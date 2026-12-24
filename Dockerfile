@@ -1,22 +1,31 @@
-# ContractPack server image with optional full .doc conversion (LibreOffice).
-# Default pip install of the library does NOT require LibreOffice.
-FROM python:3.12-slim-bookworm
+# Small runtime image: Alpine + pip wheels only. No LibreOffice.
+# Legacy .doc still parses via the built-in OLE text fallback.
+# DaoCloud mirror avoids Docker Hub 403s on the 165 host.
+FROM docker.m.daocloud.io/library/python:3.12-alpine AS builder
 
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        libreoffice-writer-nogui \
-        fonts-noto-cjk \
-    && rm -rf /var/lib/apt/lists/*
-
-WORKDIR /app
+WORKDIR /src
+ARG PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple
+ENV PIP_INDEX_URL=${PIP_INDEX_URL} \
+    PIP_TRUSTED_HOST=mirrors.aliyun.com
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY schemas ./schemas
 
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir --prefix=/install .
 
-# Example (mount local workspace):
-#   docker build -t contractpack .
-#   docker run --rm -v "$PWD/workspace:/data" contractpack \
-#     contractpack run /data/input/合同.doc --out /data/output/job --no-model
+
+FROM docker.m.daocloud.io/library/python:3.12-alpine
+
+RUN apk add --no-cache ca-certificates tzdata
+
+ENV TZ=Asia/Shanghai \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+COPY --from=builder /install /usr/local
+COPY deploy/configs /app
+
+WORKDIR /app
+EXPOSE 8765 8766
 ENTRYPOINT ["contractpack"]
+CMD ["--config", "/app/contractpack.toml", "observe", "ui", "--out", "/data/output", "--host", "0.0.0.0", "--port", "8766", "--api-port", "8765", "--no-open"]

@@ -1,0 +1,32 @@
+name: contractpack
+
+services:
+  contractpack:
+    image: contractpack:local
+    container_name: contractpack
+    restart: unless-stopped
+    working_dir: /app
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      TZ: Asia/Shanghai
+    ports:
+      - "11001:8765"
+      - "11002:8766"
+    volumes:
+      - /data/assistant/contractpack/configs:/app:ro
+      - /data/assistant/contractpack/workspace:/data
+    command:
+      - --config
+      - /app/contractpack.toml
+      - observe
+      - ui
+      - --out
+      - /data/output
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8766"
+      - --api-port
+      - "8765"
+      - --no-open

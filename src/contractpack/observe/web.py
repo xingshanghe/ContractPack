@@ -17,8 +17,9 @@ from email import message_from_bytes
 from email.policy import default as email_policy
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from posixpath import normpath
 from typing import Any, Callable
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 
 from contractpack.observe import facade as obs_facade
 from contractpack.observe.history import RunHistoryStore, default_history_path
@@ -641,9 +642,37 @@ class ObserveHandler(SimpleHTTPRequestHandler):
 
     session: ObserveSession
 
-    def __init__(self, *args: Any, session: ObserveSession, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        *args: Any,
+        session: ObserveSession,
+        api_only: bool = False,
+        **kwargs: Any,
+    ) -> None:
         self.session = session
+        self.api_only = api_only
         super().__init__(*args, directory=str(STATIC_DIR), **kwargs)
+
+    def _request_path(self) -> str:
+        """Return a decoded, normalized request path."""
+        raw = unquote(urlparse(self.path).path or "/")
+        path = normpath(raw)
+        if not path.startswith("/"):
+            path = "/" + path
+        return path
+
+    def _api_port_blocks_ui(self) -> bool:
+        """On the service port, only /health and /api/* are allowed."""
+        if not self.api_only:
+            return False
+        path = self._request_path()
+        if path.startswith("/api/") or path in {"/", "/health"}:
+            return False
+        self._send_json(
+            {"ok": False, "error": "dashboard is served on the UI port"},
+            status=404,
+        )
+        return True
 
     @property
     def out_dir(self) -> Path:
@@ -658,6 +687,13 @@ class ObserveHandler(SimpleHTTPRequestHandler):
         path = parsed.path
         qs = parse_qs(parsed.query)
 
+        if self.api_only:
+            path = self._request_path()
+        if self.api_only and path in {"/", "/health"}:
+            self._send_json({"ok": True, "service": "contractpack"})
+            return
+        if self._api_port_blocks_ui():
+            return
         if path in {"/", "/index.html", "/dashboard.html", "/replay.html"}:
             self._send_file(DASHBOARD_HTML, "text/html; charset=utf-8")
             return
@@ -782,11 +818,17 @@ class ObserveHandler(SimpleHTTPRequestHandler):
                 return
             self._send_file(target)
             return
+        if self.api_only:
+            self._send_json({"ok": False, "error": "not found"}, status=404)
+            return
         return super().do_GET()
 
     def do_PUT(self) -> None:  # noqa: N802
+        if self._api_port_blocks_ui():
+            return
         parsed = urlparse(self.path)
-        if parsed.path == "/api/settings":
+        path = self._request_path() if self.api_only else parsed.path
+        if path == "/api/settings":
             body = self._read_json_body()
             if body is None:
                 return
@@ -802,8 +844,10 @@ class ObserveHandler(SimpleHTTPRequestHandler):
         self.send_error(404)
 
     def do_POST(self) -> None:  # noqa: N802
+        if self._api_port_blocks_ui():
+            return
         parsed = urlparse(self.path)
-        path = parsed.path
+        path = self._request_path() if self.api_only else parsed.path
         if path == "/api/active-run":
             body = self._read_json_body()
             if body is None:
@@ -977,18 +1021,32 @@ def serve_observe_ui(
     host: str = "127.0.0.1",
     port: int = 8765,
     open_browser: bool = True,
+    api_port: int | None = None,
+    api_host: str | None = None,
 ) -> int:
     """Block and serve the observe dashboard. Returns 0 on clean shutdown."""
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
     if not STATIC_DIR.is_dir() or not DASHBOARD_HTML.is_file():
         raise FileNotFoundError(f"dashboard UI missing under {STATIC_DIR}")
+    if api_port is not None and int(api_port) == int(port):
+        raise ValueError("api_port must differ from UI port")
 
     session = ObserveSession(out_dir=out.resolve())
     handler = partial(ObserveHandler, session=session)
     server = ThreadingHTTPServer((host, port), handler)
     url = f"http://{host}:{port}/dashboard.html"
-    print(json.dumps({"ok": True, "url": url, "out": str(out.resolve())}, ensure_ascii=False))
+    payload: dict[str, Any] = {"ok": True, "url": url, "out": str(out.resolve())}
+
+    api_server: ThreadingHTTPServer | None = None
+    if api_port is not None:
+        bind_host = api_host or host
+        api_handler = partial(ObserveHandler, session=session, api_only=True)
+        api_server = ThreadingHTTPServer((bind_host, int(api_port)), api_handler)
+        threading.Thread(target=api_server.serve_forever, name="observe-api", daemon=True).start()
+        payload["api_url"] = f"http://{bind_host}:{int(api_port)}"
+
+    print(json.dumps(payload, ensure_ascii=False))
 
     if open_browser:
         threading.Timer(0.3, lambda: webbrowser.open(url)).start()
@@ -999,4 +1057,7 @@ def serve_observe_ui(
         print(json.dumps({"ok": True, "stopped": True}, ensure_ascii=False))
     finally:
         server.server_close()
+        if api_server is not None:
+            api_server.shutdown()
+            api_server.server_close()
     return 0

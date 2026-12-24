@@ -51,8 +51,6 @@ packages = ["src/contractpack"]
 [tool.hatch.build.targets.wheel.force-include]
 "schemas/package.schema.json" = "contractpack/schemas/package.schema.json"
 "schemas/config.schema.json" = "contractpack/schemas/config.schema.json"
-"src/contractpack/rules" = "contractpack/rules"
-"src/contractpack/observe/static" = "contractpack/observe/static"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

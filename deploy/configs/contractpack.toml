@@ -1,0 +1,14 @@
+# Server default: rules-first. Edit this file on the host; the container mounts it.
+# Profiles: contractpack.<name>.toml in the same directory.
+
+[parse]
+models = "auto"
+doc_role = "contract"
+
+[cache]
+enabled = true
+backend = "sqlite"
+dir = "/data/cache"
+
+[route]
+ocr_engine = "auto"

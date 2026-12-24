@@ -52,12 +52,19 @@ contractpack --version
 1. 若环境有 `soffice`（服务端/Docker 可选预装）→ 转 DOCX 再解析（质量更好）
 2. 否则静默 OLE 文本兜底 → 包内标记 `doc_ole_fallback`（用户无感、不报错）
 
-服务端完整 `.doc` 转换（镜像预装 LibreOffice，库仍用 pip）：
+默认 Docker 镜像基于 Alpine，不预装 LibreOffice，以减小体积。
+老 `.doc` 走内置 OLE 文本兜底。需要完整转换时，可在宿主机安装 LibreOffice。
 
 ```bash
 docker build -t contractpack .
 docker run --rm -v "$PWD:/data" contractpack \
   run /data/合同.doc --out /data/out --no-model
+```
+
+部署到 `192.168.2.165`（服务端口 `11001`，UI 端口 `11002`，配置目录映射到宿主机）：
+
+```bash
+make deploy
 ```
 
 或在 Debian/Ubuntu 主机：`apt install libreoffice-writer-nogui`。

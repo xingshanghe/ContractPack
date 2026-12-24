@@ -21,7 +21,7 @@ First functional release: P0 + W1–W4 pipeline (S0–S6 rules-first).
 - **S6** units with `closure_status` / `dropped_refs` / `self_contained`
 - Multi-format S2: TXT / MD / HTML / RTF / OFD; legacy `.doc` with optional
   LibreOffice convert + silent OLE fallback (`doc_ole_fallback`)
-- Dockerfile with `libreoffice-writer-nogui` for server-side full `.doc` quality
+- Dockerfile: slim Alpine runtime (no LibreOffice) for server deploy; `.doc` uses OLE fallback
 - Pluggable OCR (`route.ocr_engine=auto|paddle|tesseract|none`); extras `[ocr]`,
   `[ocr-paddle]`; `auto` prefers Paddle then Tesseract then stub
 - Trace (`clause → spans → blocks`) + replay (`cache` / `rerun`) + stage/page artifacts
