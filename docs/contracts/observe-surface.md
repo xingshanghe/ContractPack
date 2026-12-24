@@ -37,6 +37,7 @@ Session-only state (live jobs queue, active-run pointer, multipart pack into sha
 | Package / run summary | Package pane | `/api/package` `/api/run` | `observe package` / `summary` | `package_summary` / `run_summary` |
 | Spans / events | Timeline | `/api/spans` `/api/events` | `observe spans` / `events` | `spans` / `events` |
 | Fields index | *(no UI)* | `GET /api/fields` | `contractpack fields` | `fields` / `contractpack.fields` |
+| Locate / 原文定位 | *(no UI)* | `GET /api/locate` · `POST /api/locate` | `observe locate PATH --exact …` | `locate` / `ObserveClient.locate` |
 | Open local file | File chip | `POST /api/open-file` | `observe open-file FILE --base-url …` | `ObserveClient.open_file` |
 | Raw HTTP | — | any `/api/*` | `observe call METHOD PATH` | `ObserveClient.request` |
 
@@ -49,6 +50,7 @@ Language toggle, settings popover chrome, pane sashes, timeline play/pause/scrub
 ```bash
 # Offline (run directory)
 contractpack observe search workspace/output/sample -q 付款
+contractpack observe locate workspace/output/sample --exact 付款 --prefix 关于
 contractpack observe content workspace/output/sample --kind clauses --limit 20
 contractpack observe export-llm workspace/output/sample -o /tmp/ctx.md
 contractpack observe runs --out workspace/output
@@ -63,9 +65,10 @@ contractpack observe active-run 2026-12-08/sample/abc123 --base-url http://127.0
 ```
 
 ```python
-from contractpack.observe import search, export_llm, ObserveClient
+from contractpack.observe import locate, search, export_llm, ObserveClient
 
 hits = search("workspace/output/sample", "付款")
+loc = locate("workspace/output/sample", exact="付款", prefix="关于")
 ctx = export_llm("workspace/output/sample", keys=["1.1"])
 
 client = ObserveClient("http://127.0.0.1:8765")

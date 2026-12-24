@@ -15,7 +15,7 @@ Agent host (Cursor / Claude / Ollama / OpenAI)
  contractpack.tools.handlers.invoke
         │
         ├── ToolSession (out_root + active_run)
-        ├── observe.facade (search / clause / unit / export_llm)
+        ├── observe.facade (search / clause / unit / export_llm / locate)
         └── engine.run_to_dir (parse_contract)
 ```
 
@@ -37,7 +37,7 @@ Agent host (Cursor / Claude / Ollama / OpenAI)
 | `get_clause` | `key` | — | 按条款 key 取全文 |
 | `get_unit` | `id` | — | 按 unit id 取预算片（含 clause texts） |
 | `export_context` | — | `keys`, `unit_ids`, `max_chars` (default 12000) | 导出 markdown 上下文给下游模型 |
-| `locate_anchor` | `exact` | `prefix`, `suffix`, `page`, `clause_key` | 包内 TextQuote 定位；返回 `status`=`exact\|ambiguous\|unresolved` + hits（不写回原文件） |
+| `locate_anchor` | 至少一个 selector | `exact`, `prefix`, `suffix`, `page`, `char`, `clause_key`, `slot_id`, `block_id` | 硬锚+软锚定位；返回 `cp.location/1.0`（`status`=`exact\|ambiguous\|unresolved`，hits 含 `citation`/`hard`/`soft`/`render`；不写回原文件） |
 
 所有工具返回 facade 风格 dict，含 `ok: bool`。失败时含 `error`。  
 锚定契约见 [`anchors.md`](./anchors.md)。

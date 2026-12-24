@@ -158,3 +158,9 @@ class ObserveClient:
 
     def open_file(self, path: str | Path) -> dict[str, Any]:
         return self.post_multipart("/api/open-file", [("file", Path(path))])
+
+    def locate(self, **query: Any) -> dict[str, Any]:
+        char = query.get("char")
+        if isinstance(char, (list, tuple)) and len(char) == 2:
+            query = {**query, "char": f"{int(char[0])},{int(char[1])}"}
+        return self.get("/api/locate", **query)

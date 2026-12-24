@@ -239,6 +239,36 @@ def run_summary(out_dir: str | Path, *, root_out: str | Path | None = None, acti
     return summary
 
 
+def locate(
+    out_dir: str | Path,
+    *,
+    exact: str | None = None,
+    prefix: str = "",
+    suffix: str = "",
+    page: int | None = None,
+    char: list[int] | None = None,
+    clause_key: str | None = None,
+    slot_id: str | None = None,
+    block_id: str | None = None,
+) -> dict[str, Any]:
+    from contractpack.anchors.locate import locate as locate_pkg
+
+    pkg, err = require_package(out_dir)
+    if err:
+        return {"ok": False, "error": "no package", "hits": []}
+    return locate_pkg(
+        pkg,  # type: ignore[arg-type]
+        exact=exact,
+        prefix=prefix,
+        suffix=suffix,
+        page=page,
+        char=char,
+        clause_key=clause_key,
+        slot_id=slot_id,
+        block_id=block_id,
+    )
+
+
 def fields(
     out_dir: str | Path,
     *,
@@ -318,6 +348,7 @@ __all__ = [
     "fields",
     "history_list",
     "load_package",
+    "locate",
     "load_ui_settings",
     "model_io",
     "models",

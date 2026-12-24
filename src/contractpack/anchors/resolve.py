@@ -5,6 +5,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
+from contractpack.anchors.spanmap import (
+    package_char_for_clause_pos,
+    span_containing_package_char,
+)
+
 ResolveStatus = Literal["exact", "ambiguous", "unresolved"]
 
 
@@ -142,7 +147,11 @@ def resolve_anchor(
 
     clauses = list(pkg.get("clauses") or [])
     if clause_key:
-        clauses = [c for c in clauses if c.get("key") == clause_key]
+        clauses = [
+            c
+            for c in clauses
+            if c.get("key") == clause_key or c.get("uid") == clause_key
+        ]
 
     for clause in clauses:
         text = str(clause.get("text") or "")
@@ -150,15 +159,12 @@ def resolve_anchor(
             if not _context_ok(text, pos, needle, prefix, suffix):
                 continue
             spans = list(clause.get("spans") or [])
-            span0 = spans[0] if spans else None
-            # Prefer span that overlaps local char if package char base known.
-            hit_span = span0
-            if span0 and isinstance(span0.get("char"), list) and len(span0["char"]) == 2:
-                base = int(span0["char"][0])
-                hit_span = {
-                    **span0,
-                    "char": [base + pos, base + pos + len(needle)],
-                }
+            pkg_char = package_char_for_clause_pos(clause, pos, len(needle))
+            if pkg_char is not None:
+                span_src = span_containing_package_char(clause, pkg_char[0]) or {}
+                hit_span = {**span_src, "char": pkg_char}
+            else:
+                hit_span = spans[0] if spans else None
             if page is not None and hit_span and hit_span.get("page") != page:
                 continue
             hits.append(
@@ -207,23 +213,36 @@ def resolve_anchor(
             # Slots lack surrounding prose; skip when prefix/suffix required unless value==exact.
             if (prefix or suffix) and value != needle:
                 continue
-            span = slot.get("span") if isinstance(slot.get("span"), dict) else None
+            span = dict(slot.get("span")) if isinstance(slot.get("span"), dict) else None
+            if span is not None:
+                idx = value.find(needle)
+                cspan = span.get("char")
+                if idx >= 0 and isinstance(cspan, list) and len(cspan) == 2:
+                    span["char"] = [int(cspan[0]) + idx, int(cspan[0]) + idx + len(needle)]
             if page is not None and span and span.get("page") != page:
                 continue
+            raw_clause = str(slot.get("clause") or "") or None
             hits.append(
                 _hit_from_span(
                     span=span,
                     exact=needle,
                     source="slot",
-                    clause_key=str(slot.get("clause") or "") or None,
+                    clause_key=raw_clause,
+                    block_id=(
+                        raw_clause.split(":", 1)[1]
+                        if raw_clause and raw_clause.startswith("block:")
+                        else None
+                    ),
                 )
             )
 
-    # De-dupe by (source, clause_key, block_id, page, char).
+    # De-dupe by locus. Hits without package char keep their match order so
+    # two occurrences in one clause are not collapsed into a silent pick.
     seen: set[tuple[Any, ...]] = set()
     unique: list[ResolveHit] = []
-    for h in hits:
-        key = (h.source, h.clause_key, h.block_id, h.page, tuple(h.char or []))
+    for idx, h in enumerate(hits):
+        char_key: tuple[Any, ...] = tuple(h.char) if h.char else ("nochar", idx)
+        key = (h.source, h.clause_key, h.block_id, h.page, char_key)
         if key in seen:
             continue
         seen.add(key)

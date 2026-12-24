@@ -85,6 +85,31 @@ def cmd_export_llm(ns: argparse.Namespace) -> int:
     return _print(payload)
 
 
+def cmd_locate(ns: argparse.Namespace) -> int:
+    char = None
+    if ns.char:
+        parts = [p.strip() for p in str(ns.char).split(",")]
+        if len(parts) != 2:
+            return _print({"ok": False, "error": "char must be start,end"}, err=True)
+        try:
+            char = [int(parts[0]), int(parts[1])]
+        except ValueError:
+            return _print({"ok": False, "error": "char must be start,end"}, err=True)
+    return _print(
+        obs_facade.locate(
+            ns.path,
+            exact=ns.exact,
+            prefix=ns.prefix or "",
+            suffix=ns.suffix or "",
+            page=ns.page,
+            char=char,
+            clause_key=ns.clause_key,
+            slot_id=ns.slot_id,
+            block_id=ns.block_id,
+        )
+    )
+
+
 def cmd_clause(ns: argparse.Namespace) -> int:
     return _print(obs_facade.clause(ns.path, ns.key))
 
@@ -271,6 +296,18 @@ def register_observe_commands(obs_sub: argparse._SubParsersAction[Any]) -> None:
     p_export.add_argument("--max-chars", type=int, default=12000)
     p_export.add_argument("-o", "--output", default=None, help="write markdown to file")
     p_export.set_defaults(func=cmd_export_llm)
+
+    p_locate = obs_sub.add_parser("locate", help="locate a passage with hard + soft anchors")
+    add_path(p_locate)
+    p_locate.add_argument("--exact", default=None, help="exact quote text")
+    p_locate.add_argument("--prefix", default="", help="preceding context")
+    p_locate.add_argument("--suffix", default="", help="following context")
+    p_locate.add_argument("--page", type=int, default=None, help="1-based page filter")
+    p_locate.add_argument("--char", default=None, help="package char span start,end")
+    p_locate.add_argument("--clause-key", default=None)
+    p_locate.add_argument("--slot-id", default=None)
+    p_locate.add_argument("--block-id", default=None)
+    p_locate.set_defaults(func=cmd_locate)
 
     p_clause = obs_sub.add_parser("clause", help="get one clause by key/uid")
     add_path(p_clause)

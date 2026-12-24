@@ -38,6 +38,28 @@ def test_resolve_exact_and_unresolved() -> None:
     assert miss.hits == []
 
 
+def test_resolve_uses_span_that_contains_the_quote() -> None:
+    pkg = {
+        "clauses": [
+            {
+                "key": "3.2",
+                "text": "3.2 付款\n验收后三十日内支付。",
+                "spans": [
+                    {"page": 1, "char": [0, 6]},
+                    {"page": 2, "char": [7, 16]},
+                ],
+            }
+        ],
+        "blocks": [],
+        "slots": [],
+    }
+    result = resolve_anchor(pkg, exact="验收后三十日内")
+    assert result.hits
+    hit = result.hits[0]
+    assert hit.page == 2
+    assert hit.char == [7, 14]
+
+
 def test_resolve_ambiguous_without_silent_pick() -> None:
     pkg = {
         "clauses": [

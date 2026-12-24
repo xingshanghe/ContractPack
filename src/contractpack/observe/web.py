@@ -51,7 +51,7 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 _ALLOWED_SUFFIXES = {".docx", ".pdf", ".doc", ".txt", ".md", ".html", ".htm", ".rtf", ".ofd", ".png", ".jpg", ".jpeg"}
 # OS-open is a local convenience; exclude scriptable/executable document types.
-_OPEN_SUFFIXES = {".docx", ".pdf", ".txt", ".md", ".rtf", ".ofd", ".png", ".jpg", ".jpeg"}
+_OPEN_SUFFIXES = {".docx", ".pdf", ".doc", ".txt", ".md", ".rtf", ".ofd", ".png", ".jpg", ".jpeg"}
 MAX_PACK_BODY_BYTES = 100 * 1024 * 1024
 
 
@@ -708,6 +708,11 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             q = (qs.get("q") or [""])[0]
             self._send_json(obs_facade.search(self.out_dir, q))
             return
+        if path == "/api/locate":
+            result = self._locate_from_query(qs)
+            status = 200 if result.get("ok") else 400
+            self._send_json(result, status=status)
+            return
         if path == "/api/fields":
             field = (qs.get("field") or [None])[0]
             q = (qs.get("q") or [None])[0]
@@ -824,7 +829,54 @@ class ObserveHandler(SimpleHTTPRequestHandler):
             status = 200 if result.get("ok") else 400
             self._send_json(result, status=status)
             return
+        if path == "/api/locate":
+            body = self._read_json_body()
+            if body is None:
+                return
+            result = self._locate_from_mapping(body)
+            status = 200 if result.get("ok") else 400
+            self._send_json(result, status=status)
+            return
         self.send_error(404)
+
+    def _locate_from_query(self, qs: dict[str, list[str]]) -> dict[str, Any]:
+        mapping = {k: (v[0] if v else "") for k, v in qs.items()}
+        return self._locate_from_mapping(mapping)
+
+    def _locate_from_mapping(self, raw: dict[str, Any]) -> dict[str, Any]:
+        page_raw = raw.get("page")
+        page: int | None = None
+        if page_raw not in {None, ""}:
+            try:
+                page = int(page_raw)
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "page must be an integer"}
+        char_raw = raw.get("char")
+        char: list[int] | None = None
+        if isinstance(char_raw, str) and char_raw.strip():
+            parts = [p.strip() for p in char_raw.split(",")]
+            if len(parts) != 2:
+                return {"ok": False, "error": "char must be start,end"}
+            try:
+                char = [int(parts[0]), int(parts[1])]
+            except ValueError:
+                return {"ok": False, "error": "char must be start,end"}
+        elif isinstance(char_raw, (list, tuple)) and len(char_raw) == 2:
+            try:
+                char = [int(char_raw[0]), int(char_raw[1])]
+            except (TypeError, ValueError):
+                return {"ok": False, "error": "char must be [start, end]"}
+        return obs_facade.locate(
+            self.out_dir,
+            exact=(str(raw.get("exact") or "").strip() or None),
+            prefix=str(raw.get("prefix") or ""),
+            suffix=str(raw.get("suffix") or ""),
+            page=page,
+            char=char,
+            clause_key=(str(raw.get("clause_key") or "").strip() or None),
+            slot_id=(str(raw.get("slot_id") or "").strip() or None),
+            block_id=(str(raw.get("block_id") or "").strip() or None),
+        )
 
     def _read_json_body(self) -> dict[str, Any] | None:
         length = int(self.headers.get("Content-Length") or 0)

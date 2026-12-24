@@ -95,6 +95,7 @@ contractpack replay DIR --mode cache|rerun [--source PATH --out DIR]
 
 contractpack observe ui --out DIR --port 8765 --open
 contractpack observe search DIR -q 付款
+contractpack observe locate DIR --exact 付款 --prefix 关于
 contractpack observe export-llm DIR -o /tmp/ctx.md
 
 # Agent 工具（OpenAI 兼容；核心安装即可）

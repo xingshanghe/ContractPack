@@ -148,8 +148,8 @@ CLI 跑完后 stdout 只给**摘要**（不是包本体）：
 2. verify：schema + package_hash / package_id
 3. 读 ledger + quality.tier → 决定是否强制人工 / 跳过失败页
 4. 按任务投影字段（见下表）
-5. 需要回原文时用 spans / quote / bbox（优先级见 [anchors.md](./anchors.md)）；需要喂模型时用 units
-6. 可用工具 `locate_anchor` 按 exact+前后文在包内重定位（`exact|ambiguous|unresolved`）
+5. 需要回原文时调用 locate（`spans` / `quote` / `bbox`，契约见 [anchors.md](./anchors.md)）；需要喂模型时用 units
+6. 用 `locate_anchor` 或 `GET /api/locate` 取 `cp.location/1.0`：展示 `citation.label`，跳转用 `hard`，校验用 `soft.quote`；`ambiguous` 不得静默挑选
 7. 自己的结论写进自己的产物（finding / opinion / diff），不要回写引擎包；原文件高亮由下游渲染
 ```
 
@@ -189,6 +189,17 @@ index = build_field_index(pkg)            # fields["contract.title"] → […]
 ```
 
 Observe UI（无前端字段面板，仅 API）：`GET /api/fields`、`GET /api/fields?field=合同名称&q=认证`。
+原文定位（上游渲染用）：`GET /api/locate?exact=付款&prefix=关于`、`POST /api/locate` `{"clause_key":"3.2"}`。
+
+```python
+from contractpack.anchors import locate
+from contractpack.observe import locate as locate_run
+
+hit = locate(pkg, exact="验收后三十日内", prefix="甲方应在")
+# hit["hits"][0]["citation"]["label"]  → UI 芯片
+# hit["hits"][0]["hard"] / ["soft"]     → 跳转与校验
+same = locate_run(out_dir, clause_key="3.2")
+```
 
 Observe 全表面（Dashboard / HTTP / CLI / Python）对照见 [`observe-surface.md`](./observe-surface.md)。常用离线命令：
 
@@ -232,8 +243,8 @@ slots = content(out_dir, "slots", limit=50)
 **审阅**
 
 ```
-过滤 clauses → 挂 checklist → 用 spans.quote / page+char / bbox 回原文
-  →（可选）locate_anchor 消歧 → 证据门 → 写出 finding（下游 schema）
+过滤 clauses → 挂 checklist → locate 取 citation/hard/soft 回原文
+  → status=ambiguous 则人工消歧 → 证据门 → 写出 finding（下游 schema）
   → 下游按文件坐标或 quote 在 PDF/DOCX 上画标记（引擎不写回）
 ```
 
@@ -341,5 +352,5 @@ fingerprint / normalized 仅供匹配与比较辅助，等价与冲突由你或�
 | `docs/小模型解析大文件-详细设计-v1.0.md` | 引擎内单轮/续接边界 |
 | `docs/检索与多视角投影-设计附录-v0.1.md` | 取数投影（仍不做判断） |
 | `docs/contracts/ids-and-hashing.md` | ID 与哈希 |
-| `docs/contracts/anchors.md` | 文件锚定 / quote / bbox / locate_anchor |
+| `docs/contracts/anchors.md` | 文件锚定 / quote / bbox / locate API (`cp.location/1.0`) |
 | `docs/archive/合同处理引擎-精简设计-v2.0.md` | 历史：曾含 S7 审阅 / S8 比对（已移出） |

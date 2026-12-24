@@ -132,8 +132,10 @@ def tool_definitions() -> list[dict[str, Any]]:
         {
             "name": "locate_anchor",
             "description": (
-                "Locate a text quote (exact + optional prefix/suffix) inside the active Contract Package. "
-                "Returns status exact|ambiguous|unresolved with page/char/bbox hits. "
+                "Locate a passage in the active Contract Package with hard anchors "
+                "(clause_key / page / char / bbox) plus a soft TextQuote. "
+                "Accepts exact quote, clause_key, slot_id, block_id, or char. "
+                "Returns status exact|ambiguous|unresolved and renderer-ready hits. "
                 "Does not write marks into the source file. " + _SCOPE_NOTE
             ),
             "parameters": {
@@ -141,7 +143,7 @@ def tool_definitions() -> list[dict[str, Any]]:
                 "properties": {
                     "exact": {
                         "type": "string",
-                        "description": "Exact quote text to find (required).",
+                        "description": "Exact quote text to find.",
                     },
                     "prefix": {
                         "type": "string",
@@ -156,12 +158,27 @@ def tool_definitions() -> list[dict[str, Any]]:
                         "description": "Optional 1-based page filter.",
                         "minimum": 1,
                     },
+                    "char": {
+                        "type": "array",
+                        "items": {"type": "integer"},
+                        "minItems": 2,
+                        "maxItems": 2,
+                        "description": "Optional package text span [start, end).",
+                    },
                     "clause_key": {
                         "type": ["string", "null"],
-                        "description": "Optional clause key to restrict search.",
+                        "description": "Clause key; may be used alone or to restrict search.",
+                    },
+                    "slot_id": {
+                        "type": ["string", "null"],
+                        "description": "Slot id to locate a extracted field.",
+                    },
+                    "block_id": {
+                        "type": ["string", "null"],
+                        "description": "Block id to locate a layout block.",
                     },
                 },
-                "required": ["exact"],
+                "required": [],
                 "additionalProperties": False,
             },
         },

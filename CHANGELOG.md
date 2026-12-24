@@ -6,6 +6,11 @@ First functional release: P0 + W1–W4 pipeline (S0–S6 rules-first).
 
 ### Added
 
+- Upstream locate API (`cp.location/1.0`): hard + soft anchors, clickable `citation` chips,
+  Python / HTTP `/api/locate` / CLI `observe locate` / tool `locate_anchor`.
+  Hits return start/end for page, char, extracted-block line, and block_id so a
+  fragment can be rendered as a range.
+
 - Progress observation: `out/trace/events.jsonl` on every `run` (stages / model / counts);
   local web replay UI `contractpack observe ui --out DIR` (stdlib HTTP flame timeline);
   optional Textual TUI via `pip install 'contractpack[observe]'` and

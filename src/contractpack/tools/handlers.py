@@ -151,39 +151,54 @@ def _locate_anchor(args: dict[str, Any], session: ToolSession) -> tuple[dict[str
     pkg_dir, err = _require_package(session)
     if err:
         return err, None
-    exact = str(args.get("exact") or "")
-    if not exact.strip():
-        return {"ok": False, "error": "exact is required"}, None
+    from contractpack.observe import facade as obs_facade
+
+    parsed, err = _parse_locate_args(args)
+    if err:
+        return err, None
+    return obs_facade.locate(pkg_dir, **parsed), None  # type: ignore[arg-type]
+
+
+def _parse_locate_args(args: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any] | None]:
+    exact = args.get("exact")
+    if exact is not None and not isinstance(exact, str):
+        return {}, {"ok": False, "error": "exact must be a string"}
     prefix = str(args.get("prefix") or "")
     suffix = str(args.get("suffix") or "")
     clause_key = args.get("clause_key")
-    if clause_key is not None and not isinstance(clause_key, str):
-        return {"ok": False, "error": "clause_key must be a string"}, None
+    slot_id = args.get("slot_id")
+    block_id = args.get("block_id")
+    for name, value in (("clause_key", clause_key), ("slot_id", slot_id), ("block_id", block_id)):
+        if value is not None and not isinstance(value, str):
+            return {}, {"ok": False, "error": f"{name} must be a string"}
     page = args.get("page")
     page_i: int | None = None
     if page is not None and page != "":
         try:
             page_i = int(page)
         except (TypeError, ValueError):
-            return {"ok": False, "error": "page must be an integer"}, None
+            return {}, {"ok": False, "error": "page must be an integer"}
         if page_i < 1:
-            return {"ok": False, "error": "page must be >= 1"}, None
-
-    from contractpack.anchors.resolve import resolve_anchor
-    from contractpack.observe.content import load_package
-
-    pkg = load_package(pkg_dir)  # type: ignore[arg-type]
-    if not pkg:
-        return {"ok": False, "error": "no package"}, None
-    result = resolve_anchor(
-        pkg,
-        exact=exact,
-        prefix=prefix,
-        suffix=suffix,
-        page=page_i,
-        clause_key=clause_key.strip() if isinstance(clause_key, str) and clause_key.strip() else None,
-    )
-    return result.to_dict(), None
+            return {}, {"ok": False, "error": "page must be >= 1"}
+    char = args.get("char")
+    char_list: list[int] | None = None
+    if char is not None:
+        if not (isinstance(char, (list, tuple)) and len(char) == 2):
+            return {}, {"ok": False, "error": "char must be [start, end]"}
+        try:
+            char_list = [int(char[0]), int(char[1])]
+        except (TypeError, ValueError):
+            return {}, {"ok": False, "error": "char must be [start, end]"}
+    return {
+        "exact": exact.strip() if isinstance(exact, str) and exact.strip() else None,
+        "prefix": prefix,
+        "suffix": suffix,
+        "page": page_i,
+        "char": char_list,
+        "clause_key": clause_key.strip() if isinstance(clause_key, str) and clause_key.strip() else None,
+        "slot_id": slot_id.strip() if isinstance(slot_id, str) and slot_id.strip() else None,
+        "block_id": block_id.strip() if isinstance(block_id, str) and block_id.strip() else None,
+    }, None
 
 
 def invoke(
